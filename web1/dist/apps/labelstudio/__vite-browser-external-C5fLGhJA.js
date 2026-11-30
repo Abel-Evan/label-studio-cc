@@ -1,0 +1,1 @@
+import{wr as e}from"./main-DYI-krrt.js";export default e();
