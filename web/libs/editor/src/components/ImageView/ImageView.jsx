@@ -26,6 +26,8 @@ import { FF_DEV_1442, FF_LSDV_4930, isFF } from "../../utils/feature-flags";
 import { InteractiveActionsBar } from "../../ml-interactive/InteractiveActionsBar";
 import { Pagination } from "../../common/Pagination/Pagination";
 import { Image } from "./Image";
+import { CameraMappingDrawer } from "./CameraMappingDrawer";
+import { findRegionAtPoint, ImageRegionContextMenu } from "./RegionCustomMenu";
 
 Konva.showWarnings = false;
 
@@ -539,6 +541,44 @@ const CanvasOverlay = observer(({ item }) => {
   );
 });
 
+/**
+ * 读取某个区域当前的 per-region number，并返回“命中的是哪个项”。
+ * 只认带 number / text 键的结果项：本 fork 把号码存成 textarea 的 value.text
+ * 或 value.number；而 rectanglelabels 等标签项的 mainValue 是标签名（如 goalkeeperA），
+ * 不能靠“有没有坐标”来排除，必须正向判定键名。
+ * 关键：写回时必须用这里拿到的 fromName/type/key 定位同一个项，
+ * 否则“读一个填、写另一个”，表现为“提交成功但刷新后旧值不变”。
+ */
+const regionNumberInfo = (region) => {
+  const regionId = region?.cleanId ?? region?.id ?? null;
+
+  for (const r of region?.results ?? []) {
+    const v = r?.value;
+
+    if (!v) continue;
+    const hasNumber = "number" in v;
+    const hasText = "text" in v;
+
+    // 没有 number/text 键的不是号码项（几何项、标签项等）
+    if (!hasNumber && !hasText) continue;
+
+    const key = hasNumber ? "number" : "text";
+    const raw = Array.isArray(v[key]) ? v[key][0] : v[key];
+
+    if (raw === undefined || raw === null || raw === "") continue;
+
+    return {
+      value: String(raw),
+      key, // 号码存在哪个键（写回时保持同一个键）
+      fromName: r?.from_name?.name ?? null, // 控件名——读写必须同一个
+      type: r?.type ?? null, // 结果类型（textarea / number 等）
+      toName: r?.to_name?.name ?? null,
+      regionId,
+    };
+  }
+  return { value: "", key: null, fromName: null, type: null, toName: null, regionId };
+};
+
 export default observer(
   class ImageView extends Component {
     // stored position of canvas before creating region
@@ -549,6 +589,8 @@ export default observer(
     state = {
       imgStyle: {},
       pointer: [0, 0],
+      regionMenu: null,
+      cameraMapping: null,
     };
 
     imageRef = createRef();
@@ -567,6 +609,108 @@ export default observer(
       if (typeof props.item.smoothingEnabled === "boolean")
         props.store.settings.setSmoothing(props.item.smoothingEnabled);
     }
+
+    /**
+     * Custom right-click menu (fork feature, purely additive):
+     * inside any annotation region -> show our menu instead of the native one;
+     * anywhere else -> leave the default browser behavior untouched.
+     */
+    // A right-click must never toggle region selection. Konva synthesizes its internal
+    // `pointerclick` (which drives Region._selectArea's select/unselect toggle) directly
+    // from the `pointerup`/`mouseup` it handles on the stage content, regardless of button.
+    // We stop those right-button events at the document capture phase — before they reach
+    // the stage — so the toggle never runs, and then apply the selection we actually want
+    // ourselves in handleContextMenu. (Right-drag is unused, so swallowing it is safe.)
+    blockRightClickOnCanvas = (e) => {
+      if (e.button !== 2) return;
+      const container = this.props.item.stageRef?.container();
+
+      if (container?.contains(e.target)) e.stopPropagation();
+    };
+
+    handleContextMenu = (e) => {
+      const { item } = this.props;
+      const region = findRegionAtPoint(item, e.clientX, e.clientY);
+
+      if (!region) {
+        if (this.state.regionMenu) this.setState({ regionMenu: null });
+        return;
+      }
+
+      e.preventDefault();
+      e.stopPropagation();
+      // the native click that would have selected an unselected region was just blocked,
+      // so select it here; an already-selected region is left untouched (no toggle-off)
+      if (!region.selected) item.annotation?.selectArea(region);
+      // anchor element: lets the menu compensate for the scrollIntoView that region
+      // selection triggers on `.lsf-main-content` (see RegionCustomMenu)
+      const anchor = item.stageRef?.container() ?? null;
+
+      this.setState({ regionMenu: { x: e.clientX, y: e.clientY, region, anchor } });
+    };
+
+    closeRegionMenu = () => this.setState({ regionMenu: null });
+
+    handleCameraMapping = (menu) => {
+      const { store } = this.props;
+      const region = menu?.region;
+
+      this.closeRegionMenu();
+      if (!region) return;
+      // labeling page URLs are always /projects/<id>/data/... (see data_manager/urls.py)
+      const projectId = window.location.pathname.match(/\/projects\/(\d+)/)?.[1] ?? null;
+      const numberInfo = regionNumberInfo(region);
+
+      this.setState({
+        cameraMapping: {
+          projectId,
+          // the task currently shown IS the frame image in this fork
+          taskId: store?.task?.id ?? null,
+          region: {
+            // cleanId = result 里真实存储的 id；region.id 带 "#<annotation 内部 id>" 后缀，
+            // 拿带后缀的 id 去匹配 annotations[].result[].id 永远匹配不上
+            id: region.cleanId ?? region.id,
+            // 编辑器正在渲染的那条注解的 pk：抽屉据此定位写入目标，
+            // 而不是去“猜”任务上的第一条注解（预测副本未提交时为空）
+            annotationId: region.annotation?.pk ?? null,
+            // 该区域当前的实时号码，以及“号码存在哪个项上”（fromName/type/key）；
+            // 抽屉写回时必须销定到同一个项，否则会出现“读一个、写另一个”
+            numberInfo,
+            number: numberInfo.value,
+            labelName: region.labelName ?? null,
+            // [x, y, w, h] in relative (0..1) image coords, when the region exposes it
+            bbox: region.bbox ? [...region.bbox] : null,
+            // left/top/right/bottom in 0..100 percent coords (same space the hit-test uses)
+            bboxCoords: region.bboxCoords ? { ...region.bboxCoords } : null,
+            // 无感刷新回调：当前项目提交成功后，抽屉回调此函数，
+            // 只更新被选中的这个活体区域的号码（不整页重载）。
+            // 传入的是菜单里的活体 region（非快照），因此直接写 mobx 即可响应式刷新。
+            applyLiveNumber: (newStr) => this.applyLiveRegionNumber(region, numberInfo.fromName, newStr),
+          },
+        },
+      });
+    };
+
+    /**
+     * 机位映射提交后只刷新被选中的那个区域：在内存里定位该区域的号码结果项，
+     * 调用 Result.updateNumberValue 写回 number 标量（+ text 数组），mobx 自动重渲染
+     * 画布标签与 Number 控件。定位优先级与 regionNumberInfo 一致：
+     * 先按控件名 fromName 销定，再退回“带 number/text 键”的正向判定。
+     */
+    applyLiveRegionNumber = (region, fromName, newStr) => {
+      if (!region || !isAlive(region)) return;
+
+      const results = region.results ?? [];
+      const byName = fromName ? results.find((r) => r?.from_name?.name === fromName) : null;
+      // 注意：MST 的 value 对象会声明全部 resultValues 键（包括 number/text 为 undefined），
+      // 不能用 `"number" in v` 来区分号码项（否则几何项也会命中），
+      // 改按控件类型 number 定位，与 perRegionNumber 工具保持一致。
+      const target = byName ?? results.find((r) => r?.from_name?.type === "number");
+
+      target?.updateNumberValue?.(newStr);
+    };
+
+    closeCameraMapping = () => this.setState({ cameraMapping: null });
 
     handleOnClick = (e) => {
       const { item } = this.props;
@@ -994,6 +1138,12 @@ export default observer(
       const { item } = this.props;
 
       window.addEventListener("resize", this.onResize);
+      // fork: block Konva's synthetic pointerclick for right-button so a right-click on a
+      // region never toggles selection. Listening on document (capture) is deliberate:
+      // the stage container element can be replaced after mount, silently killing any
+      // container-bound listener, whereas document always receives every event.
+      document.addEventListener("pointerup", this.blockRightClickOnCanvas, true);
+      document.addEventListener("mouseup", this.blockRightClickOnCanvas, true);
       this.attachObserver(item.containerRef);
       this.updateReadyStatus();
 
@@ -1018,6 +1168,8 @@ export default observer(
 
     componentWillUnmount() {
       this.detachObserver();
+      document.removeEventListener("pointerup", this.blockRightClickOnCanvas, true);
+      document.removeEventListener("mouseup", this.blockRightClickOnCanvas, true);
       window.removeEventListener("resize", this.onResize);
       window.removeEventListener("mousemove", this.handleGlobalMouseMove);
       window.removeEventListener("mouseup", this.handleGlobalMouseUp);
@@ -1122,6 +1274,7 @@ export default observer(
             }}
             className={containerClassName}
             style={containerStyle}
+            onContextMenu={this.handleContextMenu}
           >
             <div
               ref={(node) => {
@@ -1190,6 +1343,18 @@ export default observer(
             ) : null}
             {imageIsLoaded && ff.isSegmentAnythingEditorEnabled() && <InteractiveOverlayHost objectTag={item} />}
           </div>
+
+          {this.state.regionMenu ? (
+            <ImageRegionContextMenu
+              menu={this.state.regionMenu}
+              onClose={this.closeRegionMenu}
+              actions={[{ label: "机位映射", onClick: this.handleCameraMapping }]}
+            />
+          ) : null}
+
+          {this.state.cameraMapping ? (
+            <CameraMappingDrawer data={this.state.cameraMapping} onClose={this.closeCameraMapping} />
+          ) : null}
 
           {imageIsLoaded && ff.isSegmentAnythingEditorEnabled() && <InteractiveActionsBar objectTag={item} />}
 

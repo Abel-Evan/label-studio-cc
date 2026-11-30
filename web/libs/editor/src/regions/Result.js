@@ -70,6 +70,22 @@ const resultValues = {
   sequence: types.frozen(),
 };
 
+/**
+ * 兼容旧构建把 per-region 号码误写成数组（value.number: [1]）的脏数据：
+ * 反序列化前把 number 归一为标量，否则 value.number 的 types.maybe(types.number)
+ * 匹配数组会抛 "No matching type for union (number | undefined?)"，整页标注渲染失败。
+ */
+const normalizeResultValue = (value) => {
+  const n = value?.number;
+
+  // 已是标量 / 缺失时不动（快路径，也不影响正常数据）
+  if (n === undefined || n === null || typeof n === "number") return value;
+
+  const coerced = Array.isArray(n) ? (n.length ? Number(n[0]) : undefined) : Number(n);
+
+  return { ...value, number: Number.isFinite(coerced) ? coerced : undefined };
+};
+
 const Result = types
   .model("Result", {
     id: types.optional(types.identifier, guidGenerator),
@@ -107,16 +123,20 @@ const Result = types
     // @todo much better to have just a value, not a hash with empty fields
     value: ff.isActive(ff.FF_CUSTOM_TAGS)
       ? types.late(() =>
-          types.model({
-            ...resultValues,
-            ...Object.fromEntries(
-              Registry.customTags.filter((t) => t.resultName).map((t) => [t.resultName, types.maybe(t.result)]),
-            ),
-          }),
+          types
+            .model({
+              ...resultValues,
+              ...Object.fromEntries(
+                Registry.customTags.filter((t) => t.resultName).map((t) => [t.resultName, types.maybe(t.result)]),
+              ),
+            })
+            .preProcessSnapshot(normalizeResultValue),
         )
-      : types.model({
-          ...resultValues,
-        }),
+      : types
+          .model({
+            ...resultValues,
+          })
+          .preProcessSnapshot(normalizeResultValue),
     // info about object and region
     meta: types.frozen(),
   })
@@ -329,6 +349,23 @@ const Result = types
       self.value[self.from_name.valueType] = value;
     },
 
+    /**
+     * 机位映射提交后“无感刷新”入口：只在内存里把该号码项归一为
+     * 「number 标量 + text 数组」，与写回服务端的合并格式保持一致，
+     * 从而触发画布区域标签与 per-region Number 控件的 mobx 响应式重渲染，
+     * 只更新被选中的那一个区域，无需整页重载。
+     */
+    updateNumberValue(newStr) {
+      const str = String(newStr ?? "");
+      const asNum = Number(str);
+
+      self.value.number = str === "" || Number.isNaN(asNum) ? undefined : asNum;
+      self.value.text = [str];
+
+      // 同步刷新对应的控件输入框显示
+      self.from_name?.needsUpdate?.();
+    },
+
     afterCreate() {
       self.pid = self.id;
     },
@@ -399,6 +436,16 @@ const Result = types
 
       if (isDefined(value[valueType])) {
         Object.assign(data.value, { [valueType]: value[valueType] });
+
+        // Backward-compat for legacy backend pipelines: Number results are also written in the
+        // old TextArea shape (`text: ["<n>"]`) next to `number`, mirroring the read-side fallback
+        // in Number.needsUpdate / perRegionNumber helpers. Always overwrite `text` so an edited
+        // number never ships a stale legacy value.
+        if (valueType === "number") {
+          const numeric = Array.isArray(value.number) ? value.number : [value.number];
+
+          data.value.text = numeric.map((v) => String(v));
+        }
       } else if (isDefined(value.text)) {
         // Legacy per-region values kept under `value.text` by a previous TextArea control
         // (e.g. a Number whose result still has type "textarea"): `data.value` only carries the
