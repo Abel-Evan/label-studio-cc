@@ -37,6 +37,31 @@ export const userDisplayName = (user: Record<string, string> = {}) => {
 };
 
 /**
+ * Legacy clipboard fallback for non-secure contexts (plain HTTP), where
+ * `navigator.clipboard` is undefined. Uses a hidden textarea and
+ * `document.execCommand("copy")`, which works without the Clipboard API.
+ */
+const copyTextFallback = (text: string): boolean => {
+  try {
+    if (typeof document === "undefined" || !document.execCommand) return false;
+    const textarea = document.createElement("textarea");
+    textarea.value = text;
+    textarea.setAttribute("readonly", "");
+    textarea.style.position = "fixed";
+    textarea.style.top = "-9999px";
+    textarea.style.opacity = "0";
+    document.body.appendChild(textarea);
+    textarea.select();
+    textarea.setSelectionRange(0, textarea.value.length);
+    const ok = document.execCommand("copy");
+    document.body.removeChild(textarea);
+    return ok;
+  } catch {
+    return false;
+  }
+};
+
+/**
  * Copy a string to the clipboard. Resolves to `true` on success and `false` if
  * the clipboard write was rejected (no permission, opaque-origin sandboxed
  * iframe without the `copyToClipboard` RPC capability, etc.).
@@ -50,8 +75,11 @@ export const userDisplayName = (user: Record<string, string> = {}) => {
 export const copyText = async (text: string): Promise<boolean> => {
   try {
     if (!navigator?.clipboard?.writeText) {
-      console.warn("[copyText] navigator.clipboard.writeText is not available");
-      return false;
+      // Non-secure context (HTTP): navigator.clipboard is unavailable, so try
+      // the legacy execCommand path before giving up.
+      const ok = copyTextFallback(text);
+      if (!ok) console.warn("[copyText] navigator.clipboard.writeText is not available");
+      return ok;
     }
     await navigator.clipboard.writeText(text);
     return true;

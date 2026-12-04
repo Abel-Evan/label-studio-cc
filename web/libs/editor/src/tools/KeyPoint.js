@@ -36,13 +36,19 @@ const _Tool = types
       if (c.type === "keypointlabels" && !c.isSelected) return;
       if (self.annotation.isReadOnly()) return;
 
+      // Match the width of existing keypoint regions (e.g. from predictions)
+      // so that manually added points are visually consistent; fall back to
+      // strokewidth-derived size when no prior keypoints exist.
+      const existingKP = self.annotation?.regions?.find?.(
+        (r) => r.type === "keypointregion" && r.width > 0,
+      );
+
       const keyPoint = self.createRegion({
         ...self.control?.getSnappedPoint({
           x,
           y,
         }),
-        // strokeWidth is visual only, so it's in screen dimensions in config
-        width: self.obj.canvasToInternalX(Number(c.strokewidth)),
+        width: existingKP?.width ?? self.obj.canvasToInternalX(Number(c.strokewidth)),
         dynamic: self.dynamic,
         negative: self.dynamic && ev.altKey,
       });

@@ -128,6 +128,182 @@ const Regions = memo(
   },
 );
 
+// Draw a connecting polyline between L-prefixed keypoints that share the same
+// prefix before "_" (e.g. L0_a -> L0_b -> ... -> L0_e), ordered by suffix. The line
+// is white with a constant visual width. Rendered in the same canvas coordinate
+// space as the regions (the Stage applies zoom uniformly).
+// The polyline is grabbable: holding it and moving the pointer translates every
+// point of the group by the same delta, so the whole line moves as a rigid shape.
+// Regions are the single source of truth while dragging (no Konva node offset),
+// so the line and its points can never render out of sync or flash back.
+const KeyPointLinks = observer(({ item }) => {
+  const dragRef = useRef(null);
+
+  // drop window listeners if the view unmounts mid-drag
+  useEffect(() => () => dragRef.current?.cleanup?.(), []);
+
+  if (!isAlive(item) || !item.regs?.length) return null;
+
+  const groups = new Map();
+
+  for (const region of item.regs) {
+    if (region.type !== "keypointregion" || region.hidden || region.isDrawing) continue;
+    const label = region.labeling?.mainValue?.[0];
+    if (typeof label !== "string" || !label.startsWith("L") || !label.includes("_")) continue;
+    const prefix = label.split("_")[0];
+    if (!groups.has(prefix)) groups.set(prefix, []);
+    groups.get(prefix).push({ region, suffix: label.slice(prefix.length + 1) });
+  }
+
+  const lines = [];
+  const interactive = !item.getSkipInteractions();
+
+  // pointer position in canvas coords, undoing the stage zoom/pan transform
+  const pointerToCanvas = (ev) => {
+    const container = item.stageRef?.container?.();
+    const source = ev.touches?.[0] ?? ev;
+
+    if (!container || source.clientX === undefined) return null;
+
+    const rect = container.getBoundingClientRect();
+    const [x, y] = item.fixZoomedCoords([source.clientX - rect.left, source.clientY - rect.top]);
+
+    return { x, y };
+  };
+
+  for (const [prefix, pts] of groups) {
+    if (pts.length < 2) continue;
+    pts.sort((a, b) => a.suffix.localeCompare(b.suffix));
+    if (pts.some(({ region }) => !region.parent)) continue;
+
+    const regions = pts.map(({ region }) => region);
+    const points = pts.flatMap(({ region }) => [region.canvasX, region.canvasY]);
+    const grabbable = interactive && regions.every((region) => !region.isReadOnly());
+    const historyKey = `kp-link-${prefix}`;
+
+    const startDrag = (e) => {
+      // don't let the stage start drawing/panning when grabbing the line
+      e.cancelBubble = true;
+      if (!grabbable || item.getSkipInteractions() || dragRef.current) return;
+
+      const start = pointerToCanvas(e.evt);
+
+      if (!start) return;
+
+      const xs = regions.map((region) => region.x);
+      const ys = regions.map((region) => region.y);
+      const drag = {
+        regions,
+        node: e.target,
+        startX: start.x,
+        startY: start.y,
+        minX: Math.min(...xs),
+        maxX: Math.max(...xs),
+        minY: Math.min(...ys),
+        maxY: Math.max(...ys),
+        appliedX: 0,
+        appliedY: 0,
+        cleanup: null,
+      };
+
+      const onMove = (ev) => {
+        if (dragRef.current !== drag) return;
+
+        const pos = pointerToCanvas(ev);
+
+        if (!pos) return;
+        if (ev.cancelable) ev.preventDefault();
+
+        let dx = item.canvasToInternalX(pos.x - drag.startX);
+        let dy = item.canvasToInternalY(pos.y - drag.startY);
+
+        // clamp so no point of the group leaves the image
+        dx = Math.min(Math.max(dx, -drag.minX), 100 - drag.maxX);
+        dy = Math.min(Math.max(dy, -drag.minY), 100 - drag.maxY);
+
+        const stepX = dx - drag.appliedX;
+        const stepY = dy - drag.appliedY;
+
+        if (stepX !== 0 || stepY !== 0) {
+          for (const region of drag.regions) {
+            if (isAlive(region)) region.moveBy(stepX, stepY);
+          }
+          drag.appliedX = dx;
+          drag.appliedY = dy;
+        }
+      };
+
+      const onUp = () => {
+        drag.cleanup?.();
+        if (dragRef.current !== drag) return;
+        dragRef.current = null;
+
+        regions[0].annotation.history.unfreeze(historyKey);
+        for (const region of drag.regions) {
+          if (isAlive(region)) region.notifyDrawingFinished();
+        }
+
+        // restore the tool cursor unless the pointer still rests on the line
+        const stage = item.stageRef;
+        const pos = stage?.getPointerPosition?.();
+        const over = pos && stage.getIntersection ? stage.getIntersection(pos) : null;
+
+        if (over !== drag.node && isAlive(regions[0])) regions[0].updateCursor();
+      };
+
+      drag.cleanup = () => {
+        window.removeEventListener("mousemove", onMove);
+        window.removeEventListener("mouseup", onUp);
+        window.removeEventListener("touchmove", onMove);
+        window.removeEventListener("touchend", onUp);
+        window.removeEventListener("touchcancel", onUp);
+      };
+
+      dragRef.current = drag;
+      regions[0].annotation.history.freeze(historyKey);
+
+      window.addEventListener("mousemove", onMove);
+      window.addEventListener("mouseup", onUp);
+      window.addEventListener("touchmove", onMove, { passive: false });
+      window.addEventListener("touchend", onUp);
+      window.addEventListener("touchcancel", onUp);
+
+      if (e.evt.cancelable) e.evt.preventDefault();
+    };
+
+    lines.push(
+      <Line
+        key={`kp-link-${prefix}`}
+        points={points}
+        stroke="#fff"
+        strokeWidth={3}
+        strokeScaleEnabled={false}
+        listening={grabbable}
+        // generous grab area, kept roughly constant on screen while zooming
+        hitStrokeWidth={Math.max(12 / (item.zoomScale || 1), 6)}
+        perfectDrawEnabled={false}
+        onMouseDown={startDrag}
+        onTouchStart={startDrag}
+        onClick={(e) => {
+          e.cancelBubble = true;
+        }}
+        onMouseEnter={(e) => {
+          const stage = e.target.getStage();
+
+          if (stage && !dragRef.current) stage.container().style.cursor = "move";
+        }}
+        onMouseLeave={() => {
+          if (!dragRef.current && isAlive(regions[0])) regions[0].updateCursor();
+        }}
+      />,
+    );
+  }
+
+  if (!lines.length) return null;
+
+  return <Layer name="keypoint-links">{lines}</Layer>;
+});
+
 const DrawingRegion = observer(({ item }) => {
   const { drawingRegion } = item;
 
@@ -1615,6 +1791,8 @@ const StageContent = observer(({ item, store, state, crosshairRef }) => {
       {item.grid && item.sizeUpdated && <ImageGrid item={item} />}
 
       {isFF(FF_LSDV_4930) ? <TransformerBack item={item} /> : null}
+
+      <KeyPointLinks item={item} />
 
       {renderableRegions.map(([groupName, list]) => {
         const useLayers = true;

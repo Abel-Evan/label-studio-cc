@@ -83,6 +83,7 @@ docker-compose.override.yml
 
 CLAUDE.local.md
 web/libs/editor/tests/coverage
+web/coverage
 web/coverage-chunks
 .cache
 

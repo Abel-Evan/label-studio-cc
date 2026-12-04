@@ -74,7 +74,10 @@ mockModule("react-konva", () => {
       React.createElement("div", { "data-testid": "konva-layer", ...pickDomProps(p) }, children),
     Group: ({ children, ...p }) =>
       React.createElement("div", { "data-testid": "konva-group", ...pickDomProps(p) }, children),
-    Line: (p) => React.createElement("div", { "data-testid": "konva-line", ...pickDomProps(p) }),
+    Line: (p) => {
+      (globalThis.__capturedLineProps ??= []).push(p);
+      return React.createElement("div", { "data-testid": "konva-line", ...pickDomProps(p) });
+    },
     Rect: (p) => React.createElement("div", { "data-testid": "konva-rect", ...pickDomProps(p) }),
     Circle: (p) => React.createElement("div", { "data-testid": "konva-circle", ...pickDomProps(p) }),
     Image: forwardRef((p, ref) =>
@@ -1289,5 +1292,189 @@ describe("ImageView with feature flags", () => {
 
     expect(deferredMouseDown).toHaveBeenCalled();
     expect(item.event).toHaveBeenCalledWith("mousedown", expect.anything(), 20, 30);
+  });
+});
+
+describe("KeyPointLinks group drag", () => {
+  function createKPRegion(item, label, x, y) {
+    return {
+      id: `kp-${label}`,
+      type: "keypointregion",
+      hidden: false,
+      isDrawing: false,
+      labeling: { mainValue: [label] },
+      parent: item,
+      x,
+      y,
+      canvasX: (x / 100) * 400,
+      canvasY: (y / 100) * 300,
+      isReadOnly: () => false,
+      moveBy(dx, dy) {
+        this.x += dx;
+        this.y += dy;
+      },
+      updateCursor: mock(),
+      notifyDrawingFinished: mock(),
+      annotation: item.annotation,
+    };
+  }
+
+  function setup(regionsSpec) {
+    const history = { freeze: mock(), unfreeze: mock() };
+    const item = createItem({
+      canvasToInternalX: (n) => (n / 400) * 100,
+      canvasToInternalY: (n) => (n / 300) * 100,
+      fixZoomedCoords: (c) => c,
+      stageRef: {
+        on: mock(),
+        off: mock(),
+        container: () => ({ getBoundingClientRect: () => ({ left: 0, top: 0 }) }),
+        getPointerPosition: () => ({ x: 0, y: 0 }),
+      },
+      annotation: {
+        isReadOnly: () => false,
+        selectedRegions: [],
+        unselectAll: mock(),
+        unselectAreas: mock(),
+        isDrawing: false,
+        isLinkingMode: false,
+        history,
+      },
+    });
+    const regions = regionsSpec.map(([label, x, y]) => createKPRegion(item, label, x, y));
+
+    item.regs = regions;
+    item.store = createStore();
+    globalThis.__capturedLineProps = [];
+    render(<ImageView item={item} store={item.store} />);
+
+    const lineProps = globalThis.__capturedLineProps.filter((p) => p.listening === true);
+
+    return { item, regions, history, lineProps };
+  }
+
+  function grab(line, clientX = 0, clientY = 0) {
+    line.onMouseDown({ cancelBubble: false, evt: { clientX, clientY, cancelable: true, preventDefault: mock() } });
+  }
+
+  function moveTo(clientX, clientY) {
+    window.dispatchEvent(new MouseEvent("mousemove", { clientX, clientY }));
+  }
+
+  function release() {
+    window.dispatchEvent(new MouseEvent("mouseup", {}));
+  }
+
+  beforeEach(() => {
+    clearAllMocks();
+    const { isAlive } = require("mobx-state-tree");
+    isAlive.mockImplementation((x) => !!x);
+    globalThis.__capturedLineProps = [];
+  });
+
+  it("renders a grabbable line per L-prefix group", () => {
+    const { lineProps } = setup([
+      ["L1_a", 10, 10],
+      ["L1_b", 20, 10],
+      ["L2_a", 50, 50],
+      ["L2_b", 60, 50],
+    ]);
+    expect(lineProps.length).toBe(2);
+  });
+
+  it("dragging the line moves every point of its group by the same delta", () => {
+    const { regions, history, lineProps } = setup([
+      ["L1_a", 10, 10],
+      ["L1_b", 20, 10],
+      ["L1_c", 30, 10],
+      ["L2_a", 50, 50],
+      ["L2_b", 60, 50],
+    ]);
+    const line = lineProps[0];
+
+    grab(line);
+    expect(history.freeze).toHaveBeenCalledWith("kp-link-L1");
+
+    // 40x30 canvas px == 10x10 internal percent
+    moveTo(40, 30);
+
+    expect(regions[0].x).toBeCloseTo(20);
+    expect(regions[0].y).toBeCloseTo(20);
+    expect(regions[1].x).toBeCloseTo(30);
+    expect(regions[1].y).toBeCloseTo(20);
+    expect(regions[2].x).toBeCloseTo(40);
+    expect(regions[2].y).toBeCloseTo(20);
+    // other group untouched
+    expect(regions[3].x).toBeCloseTo(50);
+    expect(regions[4].x).toBeCloseTo(60);
+
+    // cumulative delta from grab point, applied incrementally
+    moveTo(80, 60);
+    expect(regions[0].x).toBeCloseTo(30);
+    expect(regions[1].x).toBeCloseTo(40);
+    expect(regions[2].x).toBeCloseTo(50);
+
+    release();
+    expect(history.unfreeze).toHaveBeenCalledWith("kp-link-L1");
+    for (const region of regions.slice(0, 3)) {
+      expect(region.notifyDrawingFinished).toHaveBeenCalled();
+    }
+    expect(regions[3].notifyDrawingFinished).not.toHaveBeenCalled();
+
+    // listeners removed: further moves do nothing
+    moveTo(200, 200);
+    expect(regions[0].x).toBeCloseTo(30);
+  });
+
+  it("clamps the group delta so no point leaves the image", () => {
+    const { regions, lineProps } = setup([
+      ["L1_a", 90, 5],
+      ["L1_b", 95, 10],
+    ]);
+    const line = lineProps[0];
+
+    grab(line);
+    moveTo(400, -300); // +100/-100 internal, but bounds allow only +5/-5
+
+    expect(regions[0].x).toBeCloseTo(95);
+    expect(regions[1].x).toBeCloseTo(100);
+    expect(regions[0].y).toBeCloseTo(0);
+    expect(regions[1].y).toBeCloseTo(5);
+
+    release();
+  });
+
+  it("does not make the line grabbable when a region is read-only", () => {
+    const history = { freeze: mock(), unfreeze: mock() };
+    const item = createItem({
+      canvasToInternalX: (n) => (n / 400) * 100,
+      canvasToInternalY: (n) => (n / 300) * 100,
+      fixZoomedCoords: (c) => c,
+      stageRef: {
+        on: mock(),
+        off: mock(),
+        container: () => ({ getBoundingClientRect: () => ({ left: 0, top: 0 }) }),
+      },
+      annotation: { isReadOnly: () => false, history, isDrawing: false, isLinkingMode: false },
+    });
+    const a = createKPRegion(item, "L1_a", 10, 10);
+    const b = createKPRegion(item, "L1_b", 20, 10);
+
+    b.isReadOnly = () => true;
+    item.regs = [a, b];
+    item.store = createStore();
+    globalThis.__capturedLineProps = [];
+    render(<ImageView item={item} store={item.store} />);
+
+    const lines = globalThis.__capturedLineProps.filter((p) => p.points?.length === 4);
+
+    expect(lines.length).toBe(1);
+    expect(lines[0].listening).toBe(false);
+
+    grab(lines[0]);
+    moveTo(40, 30);
+    expect(history.freeze).not.toHaveBeenCalled();
+    expect(a.x).toBeCloseTo(10);
+    release();
   });
 });

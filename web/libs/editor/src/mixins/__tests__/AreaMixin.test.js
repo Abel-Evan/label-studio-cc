@@ -375,7 +375,7 @@ describe("AreaMixin", () => {
         type: "textarea",
         value: { textarea: ["note"] },
       });
-      expect(area.getLabelText(" | ")).toBe("L12: note");
+      expect(area.getLabelText(" | ")).toBe("L1-2: note");
     });
 
     it("omits index when region_index null", () => {
@@ -475,7 +475,7 @@ describe("AreaMixin", () => {
       expect(area.getLabelText(":")).toBe("L1");
     });
 
-    it("renders the strict format player1：主队-2 with index and showAttributes list", () => {
+    it("renders the strict format player-1：主队-2 with index and showAttributes list", () => {
       const { area, annotation } = createStore();
       annotation.regionStore.regionIndexMap[area.id] = 1;
       area.addResult({
@@ -496,7 +496,7 @@ describe("AreaMixin", () => {
         type: "number",
         value: { number: 2 },
       });
-      expect(area.getLabelText(",")).toBe("player1: 主队-2");
+      expect(area.getLabelText(",")).toBe("player-1: 主队-2");
     });
 
     it("keeps empty slots for controls without values in showAttributes list", () => {

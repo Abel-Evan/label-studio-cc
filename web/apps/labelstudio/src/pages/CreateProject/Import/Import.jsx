@@ -10,7 +10,7 @@ import { cn } from "../../../utils/bem";
 import { unique } from "../../../utils/helpers";
 import { sampleDatasetAtom } from "../utils/atoms";
 import "./Import.prefix.css";
-import { Badge, Button, CodeBlock, Message, SimpleCard, Spinner, Tooltip, Typography } from "@humansignal/ui";
+import { Badge, Button, CodeBlock, Message, Select, SimpleCard, Spinner, Tooltip, Typography } from "@humansignal/ui";
 import truncate from "truncate-middle";
 import samples from "./samples.json";
 import { importFiles } from "./utils";
@@ -150,6 +150,8 @@ export const ImportPage = ({
   dontCommitToProject = false,
   csvHandling,
   setCsvHandling,
+  defaultData,
+  setDefaultData,
   addColumns,
   openLabelingConfig,
 }) => {
@@ -191,6 +193,18 @@ export const ImportPage = ({
     ids: [],
   });
   const showList = Boolean(files.uploaded?.length || files.uploading?.length || sample);
+
+  // "Default data" selector is only available when every uploaded file is an image
+  const isImageName = (name) => supportedExtensions.image.includes(getFileExtension(name));
+  const allImages =
+    files.uploaded.length > 0 &&
+    files.uploaded.every((file) => isImageName(file.file)) &&
+    files.uploading.every((file) => isImageName(file.name));
+
+  // reset the selection when the uploaded list stops being image-only
+  useEffect(() => {
+    if (!allImages && defaultData && defaultData !== "none") setDefaultData?.("none");
+  }, [allImages, defaultData, setDefaultData]);
 
   const loadFilesList = useCallback(
     async (file_upload_ids) => {
@@ -399,6 +413,21 @@ export const ImportPage = ({
         </Button>
         {ff.isActive(ff.FF_SAMPLE_DATASETS) && (
           <SampleDatasetSelect samples={samples} sample={sample} onSampleApplied={onSampleDatasetSelect} />
+        )}
+        {allImages && (
+          <div className="flex gap-2 items-center">
+            <span>默认数据</span>
+            <Select
+              size="small"
+              value={defaultData ?? "none"}
+              onChange={(value) => setDefaultData?.(value)}
+              options={[
+                { value: "none", label: "无" },
+                { value: "tennis", label: "网球数据" },
+              ]}
+              dataTestid="default-data-select"
+            />
+          </div>
         )}
         <div
           className={importClass

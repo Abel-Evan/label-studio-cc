@@ -76,6 +76,13 @@ const Model = types
       self.y = point.y;
     },
 
+    // Shift the point by a delta in internal (percentage) coordinates without
+    // per-point snapping, so dragging a whole L-prefix group keeps its shape.
+    moveBy(dx, dy) {
+      self.x += dx;
+      self.y += dy;
+    },
+
     updateImageSize() {},
 
     /**

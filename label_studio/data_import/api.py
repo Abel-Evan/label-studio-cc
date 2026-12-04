@@ -752,6 +752,7 @@ class ReImportAPI(ImportAPI):
                 'file_upload_ids': file_upload_ids,
                 'found_formats': found_formats,
                 'data_columns': data_columns,
+                'task_ids': [task.id for task in tasks],
             },
             status=status.HTTP_201_CREATED,
         )

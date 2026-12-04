@@ -91,7 +91,7 @@ export const AreaMixinBase = types
     },
 
     // used only in labels on regions for Image and Video tags
-    // format: "<label><index>: <value1>-<value2>", e.g. "player1: 主队-2"
+    // format: "<label>-<index>: <value1>-<value2>", e.g. "player-1: 主队-2"
     getLabelText(joinstr) {
       const index = self.region_index;
       const label = self.labeling;
@@ -156,7 +156,7 @@ export const AreaMixinBase = types
       }
 
       if (text && !wanted) values.unshift(text);
-      const head = `${labelNames ?? ""}${index ? String(index) : ""}`;
+      const head = [labelNames, index ? String(index) : ""].filter(Boolean).join("-");
 
       if (!values.length) return head;
       if (!head) return values.join("-");

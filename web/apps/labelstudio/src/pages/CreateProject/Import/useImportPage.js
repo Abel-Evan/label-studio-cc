@@ -1,4 +1,5 @@
 import React, { useCallback } from "react";
+import tennisData from "libs/editor/src/utils/tennis.json";
 import { useAPI } from "../../../providers/ApiProvider";
 import { unique } from "../../../utils/helpers";
 import { importFiles } from "./utils";
@@ -15,6 +16,8 @@ export const useImportPage = (project, _sample) => {
   // tasks | ts — choice made, all good, this cannot be undone
   const [csvHandling, setCsvHandling] = React.useState(); // undefined | choose | tasks | ts
   const uploadDisabled = csvHandling === "choose";
+  // default prediction data attached to imported image tasks: none | tennis
+  const [defaultData, setDefaultData] = React.useState("none");
   const api = useAPI();
 
   // don't use columns from csv if we'll not use it as csv
@@ -31,6 +34,20 @@ export const useImportPage = (project, _sample) => {
         files_as_tasks_list: csvHandling === "tasks",
       },
     });
+
+    // attach default prediction data (e.g. tennis court keypoints) to the newly imported tasks
+    if (imported && defaultData === "tennis" && imported.task_ids?.length) {
+      const predictions = imported.task_ids.flatMap((taskId) =>
+        tennisData.predictions.map((prediction) => ({ ...prediction, task: taskId })),
+      );
+
+      await api.callApi("importPredictions", {
+        params: {
+          pk: project.id,
+        },
+        body: predictions,
+      });
+    }
 
     setUploadingStatus(false);
     return imported;
@@ -58,6 +75,8 @@ export const useImportPage = (project, _sample) => {
     addColumns,
     csvHandling,
     setCsvHandling,
+    defaultData,
+    setDefaultData,
     onFileListUpdate: setFileIds,
     dontCommitToProject: true,
   };

@@ -1,8 +1,9 @@
-import { type FC, useCallback, useMemo, useRef, useState } from "react";
+import { type FC, useCallback, useMemo, useRef } from "react";
 import { FixedSizeList as List } from "react-window";
 import AutoSizer from "react-virtualized-auto-sizer";
 import { Button, Tooltip } from "@humansignal/ui";
 import { IconCopyOutline } from "@humansignal/icons";
+import { useCopyText } from "@humansignal/core/lib/hooks/useCopyText";
 import styles from "./CodeView.module.css";
 
 interface CodeViewProps {
@@ -21,20 +22,18 @@ const LINE_HEIGHT = 20;
  * tasks with thousands of annotations.
  */
 export const CodeView: FC<CodeViewProps> = ({ data }) => {
-  const [copied, setCopied] = useState(false);
+  const [copyText, copied] = useCopyText();
   const listRef = useRef<List>(null);
 
   // Format JSON and split into lines for virtualization
   const jsonString = useMemo(() => JSON.stringify(data, null, 2), [data]);
   const lines = useMemo(() => jsonString.split("\n"), [jsonString]);
 
-  // Copy to clipboard functionality
+  // Copy to clipboard functionality (shared helper falls back to execCommand
+  // when navigator.clipboard is unavailable, e.g. on non-HTTPS deployments)
   const handleCopy = useCallback(() => {
-    navigator.clipboard.writeText(jsonString).then(() => {
-      setCopied(true);
-      setTimeout(() => setCopied(false), 1200);
-    });
-  }, [jsonString]);
+    copyText(jsonString);
+  }, [copyText, jsonString]);
 
   // Render a single line
   const Row = useCallback(
