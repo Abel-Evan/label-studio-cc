@@ -42854,3 +42854,79 @@ https://pypi.org:443 "GET /pypi/label-studio/json HTTP/1.1" 200 41138
 [2026-12-04 02:26:53,124] [django.server::log_message::213] [WARNING] "GET /api/comments?ordering=-id&expand_created_by=true&annotation=206987&project=51 HTTP/1.1" 404 170746
 [2026-12-04 02:26:53,135] [django.server::log_message::213] [INFO] "GET /api/annotations/206987?project=51 HTTP/1.1" 200 8594
 [2026-12-04 02:26:53,135] [django.server::log_message::213] [INFO] "GET /api/annotations/206987?project=51 HTTP/1.1" 200 8594
+=> Database and media directory: /root/.local/share/label-studio
+=> Static URL is set to: /static/
+Read environment variables from: /root/.local/share/label-studio/.env
+get 'SECRET_KEY' casted as '<class 'str'>' with default ''
+Starting new HTTPS connection (1): pypi.org:443
+https://pypi.org:443 "GET /pypi/label-studio/json HTTP/1.1" 200 41138
+/root/.cache/pypoetry/virtualenvs/label-studio-aVAOdYU1-py3.10/lib/python3.10/site-packages/google/api_core/_python_version_support.py:223: FutureWarning: You are using a non-supported Python version (3.10.12). Google will not post any further updates to google.api_core supporting this Python version. Please upgrade to the latest Python version, or at least Python 3.11, and then update google.api_core.
+  warnings.warn(message, FutureWarning)
+=> Database and media directory: /root/.local/share/label-studio
+=> Static URL is set to: /static/
+Read environment variables from: /root/.local/share/label-studio/.env
+get 'SECRET_KEY' casted as '<class 'str'>' with default ''
+Starting new HTTPS connection (1): pypi.org:443
+https://pypi.org:443 "GET /pypi/label-studio/json HTTP/1.1" 200 41138
+/root/.cache/pypoetry/virtualenvs/label-studio-aVAOdYU1-py3.10/lib/python3.10/site-packages/google/api_core/_python_version_support.py:223: FutureWarning: You are using a non-supported Python version (3.10.12). Google will not post any further updates to google.api_core supporting this Python version. Please upgrade to the latest Python version, or at least Python 3.11, and then update google.api_core.
+  warnings.warn(message, FutureWarning)
+[2026-12-15 02:20:17,627] [django.utils.autoreload::run_with_reloader::667] [INFO] Watching for file changes with StatReloader
+[2026-12-15 02:20:17,627] [django.utils.autoreload::run_with_reloader::667] [INFO] Watching for file changes with StatReloader
+[2026-12-15 02:20:37,271] [django.server::log_message::213] [INFO] "GET / HTTP/1.1" 302 0
+[2026-12-15 02:20:37,271] [django.server::log_message::213] [INFO] "GET / HTTP/1.1" 302 0
+[2026-12-15 02:20:37,449] [django.server::log_message::213] [INFO] "GET /user/login/ HTTP/1.1" 200 27457
+[2026-12-15 02:20:37,449] [django.server::log_message::213] [INFO] "GET /user/login/ HTTP/1.1" 200 27457
+[2026-12-15 02:20:37,481] [django.server::log_message::213] [INFO] "GET /static/css/main.9be72da65a79.css HTTP/1.1" 200 28897
+[2026-12-15 02:20:37,481] [django.server::log_message::213] [INFO] "GET /static/css/main.9be72da65a79.css HTTP/1.1" 200 28897
+[2026-12-15 02:20:37,486] [django.server::log_message::213] [INFO] "GET /static/css/fonts.hellix.ad84997f14b9.css HTTP/1.1" 200 366
+[2026-12-15 02:20:37,486] [django.server::log_message::213] [INFO] "GET /static/css/fonts.hellix.ad84997f14b9.css HTTP/1.1" 200 366
+[2026-12-15 02:20:37,486] [django.server::log_message::213] [INFO] "GET /static/css/login.9e98f574d4de.css HTTP/1.1" 200 7369
+[2026-12-15 02:20:37,486] [django.server::log_message::213] [INFO] "GET /static/css/login.9e98f574d4de.css HTTP/1.1" 200 7369
+[2026-12-15 02:20:37,621] [django.server::log_message::213] [INFO] "GET /react-app/style-DRNxdEuf.css HTTP/1.1" 200 1789546
+[2026-12-15 02:20:37,621] [django.server::log_message::213] [INFO] "GET /react-app/style-DRNxdEuf.css HTTP/1.1" 200 1789546
+[2026-12-15 02:20:37,700] [django.server::log_message::213] [INFO] "GET /static/images/heidi-tip.2a07a7f6094e.svg HTTP/1.1" 200 39410
+[2026-12-15 02:20:37,700] [django.server::log_message::213] [INFO] "GET /static/images/heidi-tip.2a07a7f6094e.svg HTTP/1.1" 200 39410
+[2026-12-15 02:20:37,708] [django.server::log_message::213] [INFO] "GET /static/images/login-bg.2c7fadf7bd88.svg HTTP/1.1" 200 529
+[2026-12-15 02:20:37,708] [django.server::log_message::213] [INFO] "GET /static/images/login-bg.2c7fadf7bd88.svg HTTP/1.1" 200 529
+[2026-12-15 02:20:37,708] [django.server::log_message::213] [INFO] "GET /static/fonts/Hellix-Regular.ce7e7fc9354f.woff HTTP/1.1" 200 51972
+[2026-12-15 02:20:37,711] [django.server::log_message::213] [INFO] "GET /static/fonts/Hellix-SemiBold.656fff162b3b.woff HTTP/1.1" 200 52680
+[2026-12-15 02:20:37,708] [django.server::log_message::213] [INFO] "GET /static/fonts/Hellix-Regular.ce7e7fc9354f.woff HTTP/1.1" 200 51972
+[2026-12-15 02:20:37,711] [django.server::log_message::213] [INFO] "GET /static/fonts/Hellix-SemiBold.656fff162b3b.woff HTTP/1.1" 200 52680
+[2026-12-15 02:20:38,417] [django.server::log_message::213] [INFO] "GET /heidi-tips HTTP/1.1" 200 10362
+[2026-12-15 02:20:38,417] [django.server::log_message::213] [INFO] "GET /heidi-tips HTTP/1.1" 200 10362
+[2026-12-15 02:20:39,068] [django.server::log_message::213] [INFO] "GET /static/images/favicon.8992b8aa4126.ico HTTP/1.1" 200 15406
+[2026-12-15 02:20:39,068] [django.server::log_message::213] [INFO] "GET /static/images/favicon.8992b8aa4126.ico HTTP/1.1" 200 15406
+[2026-12-15 02:20:39,784] [django.server::log_message::213] [INFO] "POST /__lsa/?__=%7B%22ls_gaclient_id%22%3Anull%2C%22event%22%3A%22users.login.view%22%2C%22url%22%3A%22http%3A%2F%2F192.168.2.115%3A8099%2Fuser%2Flogin%2F%22%7D HTTP/1.1" 204 0
+[2026-12-15 02:20:39,784] [django.server::log_message::213] [INFO] "POST /__lsa/?__=%7B%22ls_gaclient_id%22%3Anull%2C%22event%22%3A%22users.login.view%22%2C%22url%22%3A%22http%3A%2F%2F192.168.2.115%3A8099%2Fuser%2Flogin%2F%22%7D HTTP/1.1" 204 0
+[2026-12-15 02:20:46,985] [django.server::log_message::213] [INFO] "POST /user/login/?next=/ HTTP/1.1" 302 0
+[2026-12-15 02:20:46,985] [django.server::log_message::213] [INFO] "POST /user/login/?next=/ HTTP/1.1" 302 0
+[2026-12-15 02:20:47,027] [django.server::log_message::213] [INFO] "GET / HTTP/1.1" 200 39522
+[2026-12-15 02:20:47,027] [django.server::log_message::213] [INFO] "GET / HTTP/1.1" 200 39522
+[2026-12-15 02:20:47,096] [django.server::log_message::213] [INFO] "GET /static/js/jquery.min.e6c2415c0ace.js HTTP/1.1" 200 87462
+[2026-12-15 02:20:47,096] [django.server::log_message::213] [INFO] "GET /static/js/jquery.min.e6c2415c0ace.js HTTP/1.1" 200 87462
+[2026-12-15 02:20:47,239] [django.server::log_message::213] [INFO] "GET /react-app/main-DYZ4Fewz.js HTTP/1.1" 200 2047164
+[2026-12-15 02:20:47,239] [django.server::log_message::213] [INFO] "GET /react-app/main-DYZ4Fewz.js HTTP/1.1" 200 2047164
+[2026-12-15 02:20:47,359] [django.server::log_message::213] [INFO] "GET /react-app/rolldown-runtime-DGKQvOhM.js HTTP/1.1" 200 847
+[2026-12-15 02:20:47,359] [django.server::log_message::213] [INFO] "GET /react-app/rolldown-runtime-DGKQvOhM.js HTTP/1.1" 200 847
+[2026-12-15 02:20:47,465] [django.server::log_message::213] [INFO] "GET /react-app/vendor-CC8ka3nU.js HTTP/1.1" 200 1735388
+[2026-12-15 02:20:47,465] [django.server::log_message::213] [INFO] "GET /react-app/vendor-CC8ka3nU.js HTTP/1.1" 200 1735388
+[2026-12-15 02:20:47,608] [django.server::log_message::213] [INFO] "GET /api/version HTTP/1.1" 200 644
+[2026-12-15 02:20:47,608] [django.server::log_message::213] [INFO] "GET /api/version HTTP/1.1" 200 644
+[2026-12-15 02:20:47,611] [django.server::log_message::213] [INFO] "GET /react-app/Figtree-Regular-CpT782eX.ttf HTTP/1.1" 200 40584
+[2026-12-15 02:20:47,611] [django.server::log_message::213] [INFO] "GET /react-app/Figtree-Regular-CpT782eX.ttf HTTP/1.1" 200 40584
+[2026-12-15 02:20:47,625] [django.server::log_message::213] [INFO] "GET /react-app/Figtree-SemiBold-C4YlMf-3.ttf HTTP/1.1" 200 40852
+[2026-12-15 02:20:47,625] [django.server::log_message::213] [INFO] "GET /react-app/Figtree-SemiBold-C4YlMf-3.ttf HTTP/1.1" 200 40852
+[2026-12-15 02:20:47,677] [django.server::log_message::213] [INFO] "GET /api/current-user/whoami HTTP/1.1" 200 1231
+[2026-12-15 02:20:47,677] [django.server::log_message::213] [INFO] "GET /api/current-user/whoami HTTP/1.1" 200 1231
+[2026-12-15 02:20:56,613] [django.server::log_message::213] [INFO] "GET / HTTP/1.1" 200 39522
+[2026-12-15 02:20:56,613] [django.server::log_message::213] [INFO] "GET / HTTP/1.1" 200 39522
+[2026-12-15 02:20:56,813] [django.server::log_message::213] [INFO] "GET /api/current-user/whoami HTTP/1.1" 200 1231
+[2026-12-15 02:20:56,813] [django.server::log_message::213] [INFO] "GET /api/current-user/whoami HTTP/1.1" 200 1231
+[2026-12-15 02:20:56,846] [django.server::log_message::213] [INFO] "GET /api/version HTTP/1.1" 200 644
+[2026-12-15 02:20:56,846] [django.server::log_message::213] [INFO] "GET /api/version HTTP/1.1" 200 644
+[2026-12-15 02:20:56,848] [django.server::log_message::213] [INFO] "GET /static/images/favicon.8992b8aa4126.ico HTTP/1.1" 200 15406
+[2026-12-15 02:20:56,848] [django.server::log_message::213] [INFO] "GET /static/images/favicon.8992b8aa4126.ico HTTP/1.1" 200 15406
+[2026-12-15 02:21:37,849] [django.server::log_message::213] [INFO] "GET /api/projects?ids=16%2C11%2C12%2C14%2C10%2C8%2C6%2C5%2C7%2C1&page_size=10 HTTP/1.1" 200 32788
+[2026-12-15 02:21:37,849] [django.server::log_message::213] [INFO] "GET /api/projects?ids=16%2C11%2C12%2C14%2C10%2C8%2C6%2C5%2C7%2C1&page_size=10 HTTP/1.1" 200 32788
+[2026-12-15 02:21:37,852] [django.server::log_message::213] [INFO] "GET /api/projects?page_size=10 HTTP/1.1" 200 32221
+[2026-12-15 02:21:37,852] [django.server::log_message::213] [INFO] "GET /api/projects?page_size=10 HTTP/1.1" 200 32221
