@@ -42,6 +42,21 @@ import { MAP_H, MAP_W, RET, TrackPlayer } from "../../lbk_track_player";
 const API_BASE = window.APP_SETTINGS?.hostname ?? "";
 
 /**
+ * seat_map 配置：
+ *   true （默认）= 保持原有标定映射逻辑（映射红点 + 命中人物绿框）；
+ *   false = 每个机位不显示红点，改为按「类型（区域标签）+ 号码（球衣号）」
+ *           在各机位寻找同一球员并绘制绿框。
+ * 值由后端注入 window.APP_SETTINGS.seat_map（环境变量 SEAT_MAP，默认 true），
+ * 不在页面上提供配置入口。这里容错字符串/数字形态，缺省一律按 true 处理。
+ */
+const readSeatMapConfig = () => {
+  const raw = typeof window !== "undefined" ? window.APP_SETTINGS?.seat_map : undefined;
+
+  if (raw === false || raw === "false" || raw === 0 || raw === "0") return false;
+  return true;
+};
+
+/**
  * DRF 的 SessionAuthentication 对 POST/PATCH 等 unsafe 方法强制校验 CSRF。
  * 编辑器自身的写接口（ml-interactive 等）都从 cookie 取 csrftoken 并放到
  * X-CSRFToken 头，这里保持一致，否则写请求会 403（读 GET 不需 token 故能成功，
@@ -365,6 +380,90 @@ const matchRegionAtPoint = (predictions, px, py) => {
     if (m && (!best || m.area < best.area)) best = m;
   }
   return best;
+};
+
+/**
+ * seat_map = false 时使用：在该机位的标注/预测里，按「类型（区域标签）+ 号码（球衣号）」
+ * 寻找与源球员一致的区域，返回其矩形几何用于画绿框。
+ *   - 类型 = 标签结果项里的标签值，与编辑器 region.labelName 同源（labeling.mainValue[0]）；
+ *     本 fork 把标签存在几何项的 value 里（如 rectanglelabels），故按结果类型取值。
+ *   - 号码 = 区域的 number/text 值，与 numberFromResults 同源。
+ * 标注优先于预测；同一区域 id 同时出现在标注与预测时去重（以先扫描到的为准），避免重叠绿框。
+ */
+const LABEL_RESULT_TYPES = new Set([
+  "labels",
+  "rectanglelabels",
+  "polygonlabels",
+  "ellipselabels",
+  "keypointlabels",
+  "brushlabels",
+  "timeserieslabels",
+  "videovectorlabels",
+]);
+
+const labelFromResults = (items) => {
+  for (const it of items ?? []) {
+    const t = it?.type;
+    const v = it?.value;
+
+    if (!t || !v || !LABEL_RESULT_TYPES.has(t)) continue;
+    const arr = v[t];
+
+    if (Array.isArray(arr) && arr.length) return String(arr[0]);
+  }
+  return "";
+};
+
+const findMatchingRegions = (entry, srcLabel, srcNumber) => {
+  const out = [];
+
+  if (!srcLabel || !srcNumber) return out;
+  const seen = new Set();
+  // 返回与 matchItemAtPoint 同形状的匹配项（itemId/result/numItem/geoItem），
+  // 使号码编辑器的提交路径（PATCH 命中注解 / 回写号码项）在 false 模式下同样可用
+  const scan = (holders, source) => {
+    for (const holder of holders ?? []) {
+      const groups = new Map();
+
+      for (const it of holder?.result ?? []) {
+        const id = baseRegionId(it?.id);
+
+        if (!id) continue;
+        if (!groups.has(id)) groups.set(id, []);
+        groups.get(id).push(it);
+      }
+      for (const [regionId, group] of groups) {
+        if (seen.has(regionId)) continue;
+        const geo = rectItemFromResults(group);
+
+        if (!geo) continue;
+        const label = labelFromResults(group);
+
+        if (!label) continue;
+        const { number, item } = numberFromResults(group);
+
+        if (!number) continue;
+        if (label.trim() !== srcLabel || number.trim() !== srcNumber) continue;
+        seen.add(regionId);
+        out.push({
+          source,
+          itemId: holder.id,
+          regionId,
+          rect: geo.value,
+          number,
+          numItem: item,
+          geoItem: geo,
+          result: holder.result,
+          area: geo.value.width * geo.value.height,
+          label,
+        });
+      }
+    }
+  };
+
+  scan(entry.annotations, "annotation");
+  scan(entry.predictions, "prediction");
+  return out;
 };
 
 /**
@@ -1110,6 +1209,7 @@ export const CameraMappingDrawer = ({ data, onClose }) => {
   }, [onClose]);
 
   const { projectId, taskId, region } = data ?? {};
+  const seatMap = readSeatMapConfig();
 
   useEffect(() => {
     let cancelled = false;
@@ -1169,21 +1269,27 @@ export const CameraMappingDrawer = ({ data, onClose }) => {
             resolvedTaskId: currentEntry.taskId,
           });
         }
-        // 遍历出的项目全部注册为机位：loadCameras 内部逐个调用 addCamera。
-        // 当前项目已在列表里（= 源机位），缺了它 cams.get 找不到源相机，映射全部 ret=-1
-        if (!playerRef.current) playerRef.current = new TrackPlayer();
-        const registered = await playerRef.current.loadCameras(projects);
+        let registered = null;
+        let mapped;
+        let srcCamId;
+        let pct;
+        if (seatMap) {
+          // 遍历出的项目全部注册为机位：loadCameras 内部逐个调用 addCamera。
+          // 当前项目已在列表里（= 源机位），缺了它 cams.get 找不到源相机，映射全部 ret=-1
+          if (!playerRef.current) playerRef.current = new TrackPlayer();
+          registered = await playerRef.current.loadCameras(projects);
 
-        // 源像素：绿框底部中心点（bboxCoords 是 0..100 百分比，换算到 3840x2160 地图坐标系）
-        const bbox = region?.bboxCoords;
-        const srcCamId = currentId;
-        const srcX = bbox ? ((bbox.left + bbox.right) / 2 / 100) * MAP_W : null;
-        const srcY = bbox ? (bbox.bottom / 100) * MAP_H : null;
+          // 源像素：绿框底部中心点（bboxCoords 是 0..100 百分比，换算到 3840x2160 地图坐标系）
+          const bbox = region?.bboxCoords;
 
-        // 遍历每个项目（目标机位号 = 项目 id）做像素映射，结果挂到对应卡片上
-        // 日志里的坐标统一换算成百分比小数（0..1，像素 / 地图尺寸），便于直接落库/回显
-        const pct = { x: srcX == null ? null : srcX / MAP_W, y: srcY == null ? null : srcY / MAP_H };
-        const mapped = resolved.map((entry) => {
+          srcCamId = currentId;
+          const srcX = bbox ? ((bbox.left + bbox.right) / 2 / 100) * MAP_W : null;
+          const srcY = bbox ? (bbox.bottom / 100) * MAP_H : null;
+
+          // 遍历每个项目（目标机位号 = 项目 id）做像素映射，结果挂到对应卡片上
+          // 日志里的坐标统一换算成百分比小数（0..1，像素 / 地图尺寸），便于直接落库/回显
+          pct = { x: srcX == null ? null : srcX / MAP_W, y: srcY == null ? null : srcY / MAP_H };
+          mapped = resolved.map((entry) => {
           if (srcX == null || !Number.isFinite(srcCamId)) return { ...entry, mapping: null, matched: null };
           const mapping = playerRef.current.mapPixelBetweenCams(srcCamId, srcX, srcY, Number(entry.project.id));
           const ok = mapping.ret === RET.OK;
@@ -1271,9 +1377,38 @@ export const CameraMappingDrawer = ({ data, onClose }) => {
 
           return { ...entry, mapping, matched, predictionMatched, numberOverride, numberHint };
         });
+        } else {
+          // seat_map = false：不走标定映射、不显示红点；按「类型 + 号码」在各机位
+          // 寻找同一球员并画绿框（类型 = 区域标签 labelName，号码 = 球衣号 number）。
+          const srcLabel = (region?.labelName ?? "").trim();
+          const srcNumber = (region?.number ?? "").trim();
+
+          mapped = resolved.map((entry) => {
+            const crossMatches = findMatchingRegions(entry, srcLabel, srcNumber);
+            const isCurrentTask = Number(entry.taskId) === Number(taskId);
+            const numberHint = isCurrentTask ? region?.numberInfo ?? null : null;
+            // 当前项目仍以编辑器渲染的那条注解为权威写入目标（与 true 模式同契约）；
+            // 其余机位取标注侧匹配作为写入目标，预测侧匹配仅供读数回退
+            const matched = isCurrentTask
+              ? matchAnnotationRegionById(entry.annotations, region?.id, null, region?.annotationId, numberHint)
+              : crossMatches.find((m) => m.source === "annotation") ?? null;
+            const predictionMatched = crossMatches.find((m) => m.source === "prediction") ?? null;
+
+            return {
+              ...entry,
+              mapping: null,
+              matched,
+              predictionMatched,
+              crossMatches,
+              numberOverride: isCurrentTask ? region?.number || null : null,
+              numberHint,
+            };
+          });
+        }
 
         if (cancelled) return;
-        console.log("[camera-mapping] done", {
+        if (seatMap) {
+          console.log("[camera-mapping] done", {
           srcCamId,
           srcPercent: pct,
           nameFilter: prefix ? `${prefix[0]}_${prefix[1]}` : null,
@@ -1285,7 +1420,8 @@ export const CameraMappingDrawer = ({ data, onClose }) => {
             x: m.mapping?.ret === RET.OK ? m.mapping.x / MAP_W : null,
             y: m.mapping?.ret === RET.OK ? m.mapping.y / MAP_H : null,
           })),
-        });
+          });
+        }
         setEntries(mapped);
         setFrameValue(frameValue);
         setNameFilter(prefix ? `${prefix[0]}_${prefix[1]}` : null);
@@ -1323,7 +1459,23 @@ export const CameraMappingDrawer = ({ data, onClose }) => {
     const liveRegionId = isCurrentTask ? baseRegionId(region?.id) : null;
     const liveAnnotationId = isCurrentTask ? region?.annotationId ?? null : null;
     const hint = isCurrentTask ? entry.numberHint ?? region?.numberInfo ?? null : null;
-    const pointPct = { x: (mapping.x / MAP_W) * 100, y: (mapping.y / MAP_H) * 100 };
+    // seat_map = false 时无映射点：新建区域的落点改用命中框底部中心（该机位画面坐标）；
+    // 当前项目没有命中框时用源绿框（源机位即当前机位，坐标同空间）
+    const bboxCoords = region?.bboxCoords;
+    const pointRect =
+      matched?.rect ??
+      predictionMatched?.rect ??
+      (isCurrentTask && bboxCoords
+        ? {
+            x: bboxCoords.left,
+            y: bboxCoords.top,
+            width: bboxCoords.right - bboxCoords.left,
+            height: bboxCoords.bottom - bboxCoords.top,
+          }
+        : null);
+    const pointPct = mapping
+      ? { x: (mapping.x / MAP_W) * 100, y: (mapping.y / MAP_H) * 100 }
+      : { x: pointRect.x + pointRect.width / 2, y: pointRect.y + pointRect.height };
     const annotation = pickAnnotation(annotations);
     // 手动新建区域时的模板（to_name/from_name/类型/标签值）：优先来自主来源（标注），
     // 无标注时沿用预测模板形状，预测也没有则用 buildManualRegionItems 的默认值
@@ -1495,12 +1647,18 @@ export const CameraMappingDrawer = ({ data, onClose }) => {
           {!loading && !error && !entries.length ? <div style={statusTextStyle}>没有可展示的项目</div> : null}
 
           {entries.map((entry) => {
-            const { project, image, mapping, matched, predictionMatched, numberOverride, frame } = entry;
+            const { project, image, mapping, matched, predictionMatched, numberOverride, frame, crossMatches } = entry;
             // 命中任一 result（标注或预测）才展示号码输入框与提交按钮；
             // 当前项目优先用右键区域的内存实时值，其余优先标注、无则回退预测；
             // 绿框几何优先标注、无则用预测
             const hit = matched ?? predictionMatched;
             const number = numberOverride || matched?.number || predictionMatched?.number || "";
+            const isCurrentProject = Number(projectId) === project.id;
+            // 越界红色提示：true 模式看映射点是否落在画面内；false 模式无映射点，
+            // 改为「该机位没匹配到当前球员」即提示（当前项目本身必有源球员，不提示）
+            const outOfArea = seatMap
+              ? !!mapping && !mappingInArea(mapping)
+              : !isCurrentProject && !(crossMatches ?? []).length;
 
             return (
             <div key={project.id} style={cardStyle} data-testid={`camera-mapping-project-${project.id}`}>
@@ -1514,12 +1672,12 @@ export const CameraMappingDrawer = ({ data, onClose }) => {
                     onSubmit={(newStr) => submitNumber(entry, newStr)}
                   />
                 ) : null}
-                {mapping && !mappingInArea(mapping) ? (
+                {outOfArea ? (
                   <span style={outOfAreaBadgeStyle} data-testid={`camera-mapping-out-of-area-${project.id}`}>
                     不在此区域内
                   </span>
                 ) : null}
-                {Number(projectId) === project.id ? <span style={currentProjectBadgeStyle}>当前项目</span> : null}
+                {isCurrentProject ? <span style={currentProjectBadgeStyle}>当前项目</span> : null}
               </div>
               <div style={metaTextStyle}>
                 ID {project.id} · {project.title || "未命名项目"} · 帧号 {frame ?? "-"}
@@ -1531,22 +1689,37 @@ export const CameraMappingDrawer = ({ data, onClose }) => {
                 <ZoomableFrame
                   src={image}
                   alt={`${project.title || project.id} · 帧号 ${frame ?? "-"}`}
-                  renderOverlay={(zoom, offset, size) =>
-                    mappingInArea(mapping) && size.w > 0 ? (
-                      <>
-                        {hit ? (
+                  renderOverlay={(zoom, offset, size) => {
+                    if (!size.w) return null;
+                    if (seatMap) {
+                      return mappingInArea(mapping) ? (
+                        <>
+                          {hit ? (
+                            <span
+                              style={boxStyle(hit.rect, zoom, offset, size)}
+                              data-testid={`camera-mapping-box-${project.id}`}
+                            />
+                          ) : null}
                           <span
-                            style={boxStyle(hit.rect, zoom, offset, size)}
-                            data-testid={`camera-mapping-box-${project.id}`}
+                            style={dotStyle(mapping.x, mapping.y, zoom, offset, size)}
+                            data-testid={`camera-mapping-dot-${project.id}`}
                           />
-                        ) : null}
-                        <span
-                          style={dotStyle(mapping.x, mapping.y, zoom, offset, size)}
-                          data-testid={`camera-mapping-dot-${project.id}`}
-                        />
+                        </>
+                      ) : null;
+                    }
+                    // seat_map = false：只绘制「类型 + 号码」匹配的绿框，不显示红点
+                    return (
+                      <>
+                        {(crossMatches ?? []).map((m, i) => (
+                          <span
+                            key={`${project.id}-${i}`}
+                            style={boxStyle(m.rect, zoom, offset, size)}
+                            data-testid={`camera-mapping-box-${project.id}-${i}`}
+                          />
+                        ))}
                       </>
-                    ) : null
-                  }
+                    );
+                  }}
                 />
               ) : (
                 <div style={placeholderStyle}>该项目中未找到对应帧图片</div>

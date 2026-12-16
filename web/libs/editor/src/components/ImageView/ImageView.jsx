@@ -719,9 +719,9 @@ const CanvasOverlay = observer(({ item }) => {
 
 /**
  * 读取某个区域当前的 per-region number，并返回“命中的是哪个项”。
- * 只认带 number / text 键的结果项：本 fork 把号码存成 textarea 的 value.text
+ * 只认 number / text 实际有值的结果项：本 fork 把号码存成 textarea 的 value.text
  * 或 value.number；而 rectanglelabels 等标签项的 mainValue 是标签名（如 goalkeeperA），
- * 不能靠“有没有坐标”来排除，必须正向判定键名。
+ * 不能靠“有没有坐标”来排除，必须正向判定取值（MST 的 value 恒声明全部键，键存在不代表有值）。
  * 关键：写回时必须用这里拿到的 fromName/type/key 定位同一个项，
  * 否则“读一个填、写另一个”，表现为“提交成功但刷新后旧值不变”。
  */
@@ -732,16 +732,15 @@ const regionNumberInfo = (region) => {
     const v = r?.value;
 
     if (!v) continue;
-    const hasNumber = "number" in v;
-    const hasText = "text" in v;
+    // MST 的 value 声明了全部 resultValues 键（number/text 恒存在但可能为 undefined），
+    // 不能用 `"number" in v` 判号码项：text 形态的号码会被 number 的空值抢先 continue 漏掉，
+    // 表现为读到的实时号码恒为空。改为按实际取值判定：number 有值优先，否则取 text。
+    const numRaw = Array.isArray(v.number) ? v.number[0] : v.number;
+    const textRaw = Array.isArray(v.text) ? v.text[0] : v.text;
+    const key = numRaw != null && numRaw !== "" ? "number" : textRaw != null && textRaw !== "" ? "text" : null;
 
-    // 没有 number/text 键的不是号码项（几何项、标签项等）
-    if (!hasNumber && !hasText) continue;
-
-    const key = hasNumber ? "number" : "text";
-    const raw = Array.isArray(v[key]) ? v[key][0] : v[key];
-
-    if (raw === undefined || raw === null || raw === "") continue;
+    if (!key) continue;
+    const raw = key === "number" ? numRaw : textRaw;
 
     return {
       value: String(raw),
