@@ -571,6 +571,12 @@ FRONTEND_SENTRY_DSN = get_env('FRONTEND_SENTRY_DSN', None)
 FRONTEND_SENTRY_RATE = get_env('FRONTEND_SENTRY_RATE', 0.01)
 FRONTEND_SENTRY_ENVIRONMENT = get_env('FRONTEND_SENTRY_ENVIRONMENT', 'stage.opensource')
 
+# 机位映射（fork 功能）匹配策略：
+#   True = 走标定像素映射（红点 + 命中人物绿框），逻辑保持不变；
+#   False（默认）= 不显示红点，按「类型（区域标签）+ 号码（球衣号）」在各机位寻找同一球员并画绿框。
+# 通过环境变量 SEAT_MAP / LABEL_STUDIO_SEAT_MAP 覆盖，不在页面上提供配置入口。
+SEAT_MAP = get_bool_env('SEAT_MAP', False)
+
 # Exceptions that should not be logged to Sentry and aren't children of drf's APIException class
 SENTRY_IGNORED_EXCEPTIONS = [
     'Http404',
