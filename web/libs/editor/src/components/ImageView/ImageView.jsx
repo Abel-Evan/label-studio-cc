@@ -128,6 +128,286 @@ const Regions = memo(
   },
 );
 
+const KP_LINK_STROKE_WIDTH = 3;
+
+// P-labeled keypoints around the field center circle. The outline points are used
+// to fit an ellipse (the interior center point P51 is dropped by the convex hull).
+const ELLIPSE_POINT_LABELS = ["P32", "P48", "P49", "P38", "P39", "P50", "P51", "P52", "P53", "P35", "P54"];
+const ELLIPSE_SEGMENTS = 120;
+
+// Ordered P-labeled keypoint groups along field arcs.
+const ARC_POINT_GROUPS = [
+  ["P34", "P41", "P47", "P37", "P31"],
+  ["P33", "P40", "P55", "P36"],
+];
+const ARC_SEGMENTS = 160;
+
+const convexHull = (points) => {
+  if (points.length <= 2) return points;
+
+  const sorted = [...points].sort((a, b) => a.x - b.x || a.y - b.y);
+  const cross = (o, a, b) => (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x);
+  const lower = [];
+
+  for (const p of sorted) {
+    while (lower.length >= 2 && cross(lower[lower.length - 2], lower[lower.length - 1], p) <= 0) lower.pop();
+    lower.push(p);
+  }
+
+  const upper = [];
+
+  for (let i = sorted.length - 1; i >= 0; i--) {
+    const p = sorted[i];
+
+    while (upper.length >= 2 && cross(upper[upper.length - 2], upper[upper.length - 1], p) <= 0) upper.pop();
+    upper.push(p);
+  }
+
+  lower.pop();
+  upper.pop();
+  return lower.concat(upper);
+};
+
+const solveLinearSystem = (matrix, rhs) => {
+  const n = rhs.length;
+  const a = matrix.map((row, i) => [...row, rhs[i]]);
+
+  for (let col = 0; col < n; col++) {
+    let pivot = col;
+
+    for (let row = col + 1; row < n; row++) {
+      if (Math.abs(a[row][col]) > Math.abs(a[pivot][col])) pivot = row;
+    }
+    if (Math.abs(a[pivot][col]) < 1e-12) return null;
+
+    [a[col], a[pivot]] = [a[pivot], a[col]];
+    const div = a[col][col];
+
+    for (let j = col; j <= n; j++) a[col][j] /= div;
+    for (let row = 0; row < n; row++) {
+      if (row === col) continue;
+      const factor = a[row][col];
+
+      if (factor === 0) continue;
+      for (let j = col; j <= n; j++) a[row][j] -= factor * a[col][j];
+    }
+  }
+
+  return a.map((row) => row[n]);
+};
+
+// Least-squares ellipse fit: a*x^2 + b*x*y + c*y^2 + d*x + e*y = 1
+// (normalized around the centroid). Returns null if the points don't form an ellipse.
+const fitEllipse = (points) => {
+  if (points.length < 5) return null;
+
+  const cx = points.reduce((sum, p) => sum + p.x, 0) / points.length;
+  const cy = points.reduce((sum, p) => sum + p.y, 0) / points.length;
+  let scale = 0;
+
+  for (const p of points) scale = Math.max(scale, Math.hypot(p.x - cx, p.y - cy));
+  if (!(scale > 0)) return null;
+
+  const ata = Array.from({ length: 5 }, () => Array(5).fill(0));
+  const atb = Array(5).fill(0);
+
+  for (const p of points) {
+    const u = (p.x - cx) / scale;
+    const v = (p.y - cy) / scale;
+    const row = [u * u, u * v, v * v, u, v];
+
+    for (let i = 0; i < 5; i++) {
+      atb[i] += row[i];
+      for (let j = 0; j < 5; j++) ata[i][j] += row[i] * row[j];
+    }
+  }
+
+  const sol = solveLinearSystem(ata, atb);
+
+  if (!sol) return null;
+  const [a, b, c, d, e] = sol;
+  const det = 4 * a * c - b * b;
+
+  // conic must be an ellipse (positive definite quadratic form)
+  if (!(a > 0) || !(det > 1e-12)) return null;
+
+  const x0 = (b * e - 2 * c * d) / det;
+  const y0 = (b * d - 2 * a * e) / det;
+  const k = 1 - (d * x0 + e * y0) / 2;
+  const b2 = b / 2;
+  const disc = Math.hypot(a - c, 2 * b2);
+  const l1 = (a + c + disc) / 2;
+  const l2 = (a + c - disc) / 2;
+  const r1sq = k / l1;
+  const r2sq = k / l2;
+
+  if (!(l1 > 0) || !(l2 > 0) || !(r1sq > 0) || !(r2sq > 0)) return null;
+
+  const r1 = Math.sqrt(r1sq);
+  const r2 = Math.sqrt(r2sq);
+
+  if (!Number.isFinite(r1) || !Number.isFinite(r2) || Math.max(r1, r2) > 10) return null;
+
+  let e1;
+
+  if (Math.abs(b2) > 1e-12) {
+    const len = Math.hypot(b2, l1 - a);
+
+    e1 = len > 1e-12 ? { x: b2 / len, y: (l1 - a) / len } : { x: 1, y: 0 };
+  } else {
+    e1 = a >= c ? { x: 1, y: 0 } : { x: 0, y: 1 };
+  }
+
+  return {
+    cx: cx + x0 * scale,
+    cy: cy + y0 * scale,
+    rx: r1 * scale,
+    ry: r2 * scale,
+    axis: e1,
+  };
+};
+
+const sampleEllipse = ({ cx, cy, rx, ry, axis }) => {
+  const points = [];
+
+  for (let i = 0; i < ELLIPSE_SEGMENTS; i++) {
+    const t = (i / ELLIPSE_SEGMENTS) * Math.PI * 2;
+    const a = Math.cos(t) * rx;
+    const b = Math.sin(t) * ry;
+
+    points.push(cx + a * axis.x - b * axis.y, cy + a * axis.y + b * axis.x);
+  }
+
+  return points;
+};
+
+// Axis-aligned ellipse fit (fewer DOF than a general conic, so 5 noisy points
+// still yield a stable ellipse instead of an untraceable hyperbola).
+// Equation: a*x^2 + c*y^2 + d*x + e*y = 1 in centroid-normalized coords.
+const fitAxisAlignedEllipse = (points) => {
+  if (points.length < 4) return null;
+
+  const cx = points.reduce((sum, p) => sum + p.x, 0) / points.length;
+  const cy = points.reduce((sum, p) => sum + p.y, 0) / points.length;
+  let scale = 0;
+
+  for (const p of points) scale = Math.max(scale, Math.hypot(p.x - cx, p.y - cy));
+  if (!(scale > 0)) return null;
+
+  const ata = Array.from({ length: 4 }, () => Array(4).fill(0));
+  const atb = Array(4).fill(0);
+
+  for (const p of points) {
+    const u = (p.x - cx) / scale;
+    const v = (p.y - cy) / scale;
+    const row = [u * u, v * v, u, v];
+
+    for (let i = 0; i < 4; i++) {
+      atb[i] += row[i];
+      for (let j = 0; j < 4; j++) ata[i][j] += row[i] * row[j];
+    }
+  }
+
+  const sol = solveLinearSystem(ata, atb);
+
+  if (!sol) return null;
+  const [a, c, d, e] = sol;
+
+  if (!(a > 0) || !(c > 0)) return null;
+
+  const x0 = -d / (2 * a);
+  const y0 = -e / (2 * c);
+  const k = 1 + a * x0 * x0 + c * y0 * y0;
+  const rx = Math.sqrt(k / a) * scale;
+  const ry = Math.sqrt(k / c) * scale;
+
+  if (!Number.isFinite(rx) || !Number.isFinite(ry) || Math.max(rx, ry) > scale * 100) return null;
+
+  return { cx: cx + x0 * scale, cy: cy + y0 * scale, rx, ry, axis: { x: 1, y: 0 } };
+};
+
+// Sample the ellipse arc from the first to the last point, following the ordered
+// intermediate points (angles unwrapped so the arc doesn't take the long way around).
+const sampleEllipseArc = (ellipse, points, segments) => {
+  const { cx, cy, rx, ry } = ellipse;
+  const axis = ellipse.axis ?? { x: 1, y: 0 };
+  const ex = axis.x;
+  const ey = axis.y;
+  const angleOf = (p) => {
+    const dx = p.x - cx;
+    const dy = p.y - cy;
+
+    return Math.atan2((-dx * ey + dy * ex) / ry, (dx * ex + dy * ey) / rx);
+  };
+  const angles = points.map(angleOf);
+  const unwrapped = [angles[0]];
+
+  for (let i = 1; i < angles.length; i++) {
+    let angle = angles[i];
+
+    while (angle - unwrapped[i - 1] > Math.PI) angle -= Math.PI * 2;
+    while (angle - unwrapped[i - 1] < -Math.PI) angle += Math.PI * 2;
+    unwrapped.push(angle);
+  }
+
+  const start = unwrapped[0];
+  const end = unwrapped[unwrapped.length - 1];
+  const result = [];
+
+  for (let i = 0; i < segments; i++) {
+    const t = start + ((end - start) * i) / (segments - 1);
+    const a = Math.cos(t) * rx;
+    const b = Math.sin(t) * ry;
+
+    result.push(cx + a * ex - b * ey, cy + a * ey + b * ex);
+  }
+
+  return result;
+};
+
+// Fallback smooth curve through ordered points (centripetal Catmull-Rom).
+const sampleSpline = (points, perSpan = 24) => {
+  if (points.length < 2) return [];
+  if (points.length === 2) return points.flatMap((p) => [p.x, p.y]);
+
+  const pad = (a, b) => ({ x: 2 * a.x - b.x, y: 2 * a.y - b.y });
+  const ext = [pad(points[0], points[1]), ...points, pad(points[points.length - 1], points[points.length - 2])];
+  const knot = (a, b) => Math.max(Math.hypot(b.x - a.x, b.y - a.y), 1e-6) ** 0.5;
+  const lerp = (a, b, ta, tb, t) => ({
+    x: a.x + ((b.x - a.x) * (t - ta)) / (tb - ta),
+    y: a.y + ((b.y - a.y) * (t - ta)) / (tb - ta),
+  });
+  const result = [];
+
+  for (let i = 1; i < ext.length - 2; i++) {
+    const p0 = ext[i - 1];
+    const p1 = ext[i];
+    const p2 = ext[i + 1];
+    const p3 = ext[i + 2];
+    const t0 = 0;
+    const t1 = t0 + knot(p0, p1);
+    const t2 = t1 + knot(p1, p2);
+    const t3 = t2 + knot(p2, p3);
+
+    for (let k = 0; k < perSpan; k++) {
+      const t = t1 + ((t2 - t1) * k) / perSpan;
+      const a1 = lerp(p0, p1, t0, t1, t);
+      const a2 = lerp(p1, p2, t1, t2, t);
+      const a3 = lerp(p2, p3, t2, t3, t);
+      const b1 = lerp(a1, a2, t0, t2, t);
+      const b2 = lerp(a2, a3, t1, t3, t);
+      const c = lerp(b1, b2, t1, t2, t);
+
+      result.push(c.x, c.y);
+    }
+  }
+
+  const last = points[points.length - 1];
+
+  result.push(last.x, last.y);
+  return result;
+};
+
 // Draw a connecting polyline between L-prefixed keypoints that share the same
 // prefix before "_" (e.g. L0_a -> L0_b -> ... -> L0_e), ordered by suffix. The line
 // is white with a constant visual width. Rendered in the same canvas coordinate
@@ -276,7 +556,7 @@ const KeyPointLinks = observer(({ item }) => {
         key={`kp-link-${prefix}`}
         points={points}
         stroke="#fff"
-        strokeWidth={3}
+        strokeWidth={KP_LINK_STROKE_WIDTH / 2}
         strokeScaleEnabled={false}
         listening={grabbable}
         // generous grab area, kept roughly constant on screen while zooming
@@ -298,6 +578,70 @@ const KeyPointLinks = observer(({ item }) => {
       />,
     );
   }
+
+  const collectKeypoints = (labels) => {
+    const found = new Map();
+
+    for (const region of item.regs) {
+      if (region.type !== "keypointregion" || region.hidden || region.isDrawing) continue;
+      const label = region.labeling?.mainValue?.[0];
+
+      if (!labels.includes(label) || found.has(label)) continue;
+      found.set(label, { x: region.canvasX, y: region.canvasY });
+    }
+
+    return labels.flatMap((label) => (found.has(label) ? [found.get(label)] : []));
+  };
+
+  // Closed smooth ellipse fitted through the P-labeled outline keypoints
+  // around the field center circle; interior points (P51) don't affect the fit.
+  const ellipseHull = convexHull(collectKeypoints(ELLIPSE_POINT_LABELS));
+  const ellipse = fitEllipse(ellipseHull);
+  const ellipsePath = ellipse
+    ? sampleEllipse(ellipse)
+    : ellipseHull.length >= 3
+      ? ellipseHull.flatMap((p) => [p.x, p.y])
+      : null;
+
+  if (ellipsePath) {
+    lines.push(
+      <Line
+        key="kp-ellipse"
+        points={ellipsePath}
+        closed
+        stroke="#fff"
+        strokeWidth={KP_LINK_STROKE_WIDTH / 2}
+        strokeScaleEnabled={false}
+        listening={false}
+        perfectDrawEnabled={false}
+      />,
+    );
+  }
+
+  // Open smooth curves along the field arcs through the ordered P keypoints.
+  ARC_POINT_GROUPS.forEach((labels, index) => {
+    const arcKeypoints = collectKeypoints(labels);
+    const arcEllipse = fitEllipse(arcKeypoints) ?? fitAxisAlignedEllipse(arcKeypoints);
+    const arcPath = arcEllipse
+      ? sampleEllipseArc(arcEllipse, arcKeypoints, ARC_SEGMENTS)
+      : arcKeypoints.length >= 2
+        ? sampleSpline(arcKeypoints)
+        : null;
+
+    if (arcPath) {
+      lines.push(
+        <Line
+          key={`kp-arc-${index}`}
+          points={arcPath}
+          stroke="#fff"
+          strokeWidth={KP_LINK_STROKE_WIDTH / 2}
+          strokeScaleEnabled={false}
+          listening={false}
+          perfectDrawEnabled={false}
+        />,
+      );
+    }
+  });
 
   if (!lines.length) return null;
 

@@ -1382,6 +1382,16 @@ describe("KeyPointLinks group drag", () => {
     expect(lineProps.length).toBe(2);
   });
 
+  it("halves the stroke width of the L-prefix line without shortening it", () => {
+    const { lineProps } = setup([
+      ["L1_a", 10, 10],
+      ["L1_b", 20, 10],
+    ]);
+
+    expect(lineProps[0].points).toEqual([40, 30, 80, 30]);
+    expect(lineProps[0].strokeWidth).toBe(1.5);
+  });
+
   it("dragging the line moves every point of its group by the same delta", () => {
     const { regions, history, lineProps } = setup([
       ["L1_a", 10, 10],
@@ -1476,5 +1486,96 @@ describe("KeyPointLinks group drag", () => {
     expect(history.freeze).not.toHaveBeenCalled();
     expect(a.x).toBeCloseTo(10);
     release();
+  });
+
+  it("draws a smooth closed ellipse through P keypoints with half the L-line width", () => {
+    const labels = ["P32", "P48", "P49", "P38", "P39", "P50", "P52", "P53", "P35", "P54"];
+    const angles = [-90, -54, -18, 18, 54, 90, 126, 162, 198, 234];
+
+    setup([
+      ...angles.map((deg, i) => [
+        labels[i],
+        50 + 40 * Math.cos((deg * Math.PI) / 180),
+        50 + 40 * Math.sin((deg * Math.PI) / 180),
+      ]),
+      ["P51", 50, 50], // interior center point, must not distort the fit
+    ]);
+    const ellipse = globalThis.__capturedLineProps.find((p) => p.closed === true);
+
+    expect(ellipse).toBeTruthy();
+    expect(ellipse.stroke).toBe("#fff");
+    expect(ellipse.strokeWidth).toBe(1.5);
+    expect(ellipse.listening).toBe(false);
+    expect(ellipse.points.length).toBeGreaterThan(20);
+    // fitted ellipse in canvas coords: center (200,150), rx=160, ry=120
+    for (let i = 0; i < ellipse.points.length; i += 2) {
+      const dx = (ellipse.points[i] - 200) / 160;
+      const dy = (ellipse.points[i + 1] - 150) / 120;
+
+      expect(dx * dx + dy * dy).toBeCloseTo(1, 1);
+    }
+  });
+
+  it("draws a smooth open arc through ordered P keypoints with half the L-line width", () => {
+    const arcSpecs = [];
+
+    for (const [label, deg] of [
+      ["P34", 50],
+      ["P41", 35],
+      ["P47", 20],
+      ["P37", 5],
+      ["P31", -15],
+    ]) {
+      const t = (deg * Math.PI) / 180;
+      const canvasX = 260 * Math.cos(t);
+      const canvasY = 150 + 140 * Math.sin(t);
+
+      // setup() takes percentages: canvasX = x% * 4, canvasY = y% * 3
+      arcSpecs.push([label, canvasX / 4, canvasY / 3]);
+    }
+
+    setup(arcSpecs);
+    const arc = globalThis.__capturedLineProps.find((p) => p.listening === false && p.closed !== true);
+
+    expect(arc).toBeTruthy();
+    expect(arc.stroke).toBe("#fff");
+    expect(arc.strokeWidth).toBe(1.5);
+    expect(arc.points.length).toBe(160 * 2);
+    for (let i = 0; i < arc.points.length; i += 2) {
+      const dx = arc.points[i] / 260;
+      const dy = (arc.points[i + 1] - 150) / 140;
+
+      expect(dx * dx + dy * dy).toBeCloseTo(1, 1);
+    }
+  });
+
+  it("draws the second smooth open arc group through P33/P40/P55/P36", () => {
+    const arcSpecs = [];
+
+    for (const [label, deg] of [
+      ["P33", 230],
+      ["P40", 200],
+      ["P55", 170],
+      ["P36", 140],
+    ]) {
+      const t = (deg * Math.PI) / 180;
+      const canvasX = 200 + 160 * Math.cos(t);
+      const canvasY = 150 + 120 * Math.sin(t);
+
+      arcSpecs.push([label, canvasX / 4, canvasY / 3]);
+    }
+
+    setup(arcSpecs);
+    const arc = globalThis.__capturedLineProps.find((p) => p.listening === false && p.closed !== true);
+
+    expect(arc).toBeTruthy();
+    expect(arc.strokeWidth).toBe(1.5);
+    expect(arc.points.length).toBe(160 * 2);
+    for (let i = 0; i < arc.points.length; i += 2) {
+      const dx = (arc.points[i] - 200) / 160;
+      const dy = (arc.points[i + 1] - 150) / 120;
+
+      expect(dx * dx + dy * dy).toBeCloseTo(1, 1);
+    }
   });
 });

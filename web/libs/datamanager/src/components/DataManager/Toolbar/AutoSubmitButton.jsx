@@ -148,9 +148,26 @@ const submitTaskAnnotation = async (store, source) => {
   return store.apiCall("submitAnnotation", { taskID }, { body }, { errorHandler: () => true });
 };
 
+const checkboxRowStyle = {
+  display: "flex",
+  alignItems: "center",
+  gap: 8,
+  fontSize: 13,
+  color: "#1f1f1f",
+  cursor: "pointer",
+};
+
+const dialogActionsStyle = {
+  display: "flex",
+  gap: 12,
+  marginTop: 8,
+};
+
 export const AutoSubmitButton = injector(({ store, size }) => {
   const runningRef = useRef(false);
   const [running, setRunning] = useState(false);
+  const [dialogOpen, setDialogOpen] = useState(false);
+  const [checkScore, setCheckScore] = useState(true);
   const [progress, setProgress] = useState({
     index: 0,
     total: 0,
@@ -173,7 +190,14 @@ export const AutoSubmitButton = injector(({ store, size }) => {
     return () => window.removeEventListener("beforeunload", preventReload);
   }, [running]);
 
-  const handleClick = useCallback(async () => {
+  const handleClick = useCallback(() => {
+    if (runningRef.current) return;
+    setCheckScore(true);
+    setDialogOpen(true);
+  }, []);
+
+  const handleConfirm = useCallback(async (shouldCheckScore) => {
+    setDialogOpen(false);
     if (runningRef.current) return;
     runningRef.current = true;
     setRunning(true);
@@ -202,7 +226,7 @@ export const AutoSubmitButton = injector(({ store, size }) => {
             stats.failed += 1;
             continue;
           }
-          if (!allScoresPassThreshold(collectResultItems(source))) {
+          if (shouldCheckScore && !allScoresPassThreshold(collectResultItems(source))) {
             stats.skipped += 1;
             continue;
           }
@@ -249,6 +273,45 @@ export const AutoSubmitButton = injector(({ store, size }) => {
       >
         Auto Submit
       </Button>
+      {dialogOpen
+        ? createPortal(
+            <div style={overlayStyle} data-testid="dm-auto-submit-dialog">
+              <div style={cardStyle}>
+                <div style={titleStyle}>Auto Submit</div>
+                <label style={checkboxRowStyle}>
+                  <input
+                    type="checkbox"
+                    checked={checkScore}
+                    onChange={(event) => setCheckScore(event.target.checked)}
+                    data-testid="dm-auto-submit-score-checkbox"
+                  />
+                  score
+                </label>
+                <div style={dialogActionsStyle}>
+                  <Button
+                    size="small"
+                    look="outlined"
+                    variant="neutral"
+                    onClick={() => setDialogOpen(false)}
+                    data-testid="dm-auto-submit-cancel"
+                  >
+                    Cancel
+                  </Button>
+                  <Button
+                    size="small"
+                    look="filled"
+                    variant="primary"
+                    onClick={() => handleConfirm(checkScore)}
+                    data-testid="dm-auto-submit-confirm"
+                  >
+                    Confirm
+                  </Button>
+                </div>
+              </div>
+            </div>,
+            document.body,
+          )
+        : null}
       {running
         ? createPortal(
             <div style={overlayStyle} data-testid="dm-auto-submit-overlay">
