@@ -11,6 +11,9 @@ declare type APIProject = {
   /** Camera-mapping group key; empty disables camera mapping for this project */
   camera_mapping_key?: string;
 
+  /** Camera calibration parameters used for camera mapping */
+  camera_params?: string | null;
+
   /** Label config in XML format. See more about it in documentation */
   label_config?: string | null;
 

@@ -27,6 +27,8 @@ const ProjectName = ({
   setDescription,
   cameraMappingKey,
   setCameraMappingKey,
+  cameraParams,
+  setCameraParams,
   show = true,
 }) =>
   !show ? null : (
@@ -79,6 +81,21 @@ const ProjectName = ({
           className="project-camera-mapping-key w-full"
         />
       </div>
+      <div className="w-full flex flex-col gap-2">
+        <label className="w-full" htmlFor="project_camera_params">
+          Camera Params
+        </label>
+        <TextArea
+          name="camera_params"
+          id="project_camera_params"
+          placeholder="fov ... / pos ... / euler ... / intrinsic_k ... / cam2world_extrinsic_rt ... / dist_coeff ..."
+          rows="6"
+          style={{ minHeight: 140 }}
+          value={cameraParams}
+          onChange={(e) => setCameraParams(e.target.value)}
+          className="project-camera-params w-full"
+        />
+      </div>
       {isFF(FF_LSDV_E_297) && (
         <div className="w-full flex flex-col gap-2">
           <label>
@@ -121,6 +138,7 @@ export const CreateProject = ({ onClose }) => {
   const [error, setError] = React.useState();
   const [description, setDescription] = React.useState("");
   const [cameraMappingKey, setCameraMappingKey] = React.useState("");
+  const [cameraParams, setCameraParams] = React.useState("");
   const [sample, setSample] = React.useState(null);
 
   const setStep = React.useCallback((step) => {
@@ -158,9 +176,10 @@ export const CreateProject = ({ onClose }) => {
       title: name,
       description,
       camera_mapping_key: cameraMappingKey,
+      camera_params: cameraParams,
       label_config: project?.label_config ?? "<View></View>",
     }),
-    [name, description, cameraMappingKey, project?.label_config],
+    [name, description, cameraMappingKey, cameraParams, project?.label_config],
   );
 
   const onCreate = React.useCallback(async () => {
@@ -260,6 +279,8 @@ export const CreateProject = ({ onClose }) => {
           setDescription={setDescription}
           cameraMappingKey={cameraMappingKey}
           setCameraMappingKey={setCameraMappingKey}
+          cameraParams={cameraParams}
+          setCameraParams={setCameraParams}
           show={step === "name"}
         />
         <ImportPage

@@ -310,7 +310,10 @@ export class TrackPlayer {
     let count = 0;
 
     for (const project of projects ?? []) {
-      const ret = await this.addCamera(project.id, project.description);
+      // 优先使用项目新增的机位参数字段 camera_params；未填写时回退到旧的 description
+      const params =
+        typeof project.camera_params === "string" && project.camera_params.trim() ? project.camera_params : project.description;
+      const ret = await this.addCamera(project.id, params);
 
       if (ret === RET.OK) {
         ++count;

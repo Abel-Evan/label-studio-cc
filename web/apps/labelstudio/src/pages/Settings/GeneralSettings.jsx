@@ -38,6 +38,12 @@ export const GeneralSettings = () => {
                 label="Camera Mapping Key"
                 placeholder="Leave empty to disable camera mapping"
               />
+              <TextArea
+                name="camera_params"
+                label="Camera Params"
+                placeholder="fov ... / pos ... / euler ... / intrinsic_k ... / cam2world_extrinsic_rt ... / dist_coeff ..."
+                style={{ minHeight: 160 }}
+              />
               {isFF(FF_LSDV_E_297) && (
                 <div className={cn("workspace-placeholder").toClassName()}>
                   <div className={cn("workspace-placeholder").elem("badge-wrapper").toClassName()}>

@@ -303,6 +303,7 @@ class ProjectSerializer(FlexFieldsModelSerializer):
             'title',
             'description',
             'camera_mapping_key',
+            'camera_params',
             'label_config',
             'expert_instruction',
             'show_instruction',

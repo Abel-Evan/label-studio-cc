@@ -1203,7 +1203,7 @@ export const CameraMappingDrawer = ({ data, onClose }) => {
       setLoading(true);
       setError(null);
       try {
-        const listData = await apiGet("/api/projects/?page_size=1000");
+        const listData = await apiGet("/api/projects/?page_size=30");
         const all = listData.results ?? [];
         const currentId = Number(projectId);
         const currentProject = all.find((p) => p.id === currentId);
@@ -1265,26 +1265,28 @@ export const CameraMappingDrawer = ({ data, onClose }) => {
             resolvedTaskId: currentEntry.taskId,
           });
         }
-        let registered = null;
+        // 遍历出的项目全部注册为机位：loadCameras 内部逐个调用 addCamera。
+        // 当前项目已在列表里（= 源机位），缺了它 cams.get 找不到源相机，映射全部 ret=-1。
+        // 两种模式都注册机位，以便用机位参数计算映射位置并在图上展示。
+        if (!playerRef.current) playerRef.current = new TrackPlayer();
+        const registered = await playerRef.current.loadCameras(projects);
+
+        // 源像素：绿框底部中心点（bboxCoords 是 0..100 百分比，换算到 3840x2160 地图坐标系）
+        const bbox = region?.bboxCoords;
+
+        const srcCamId = currentId;
+        const srcX = bbox ? ((bbox.left + bbox.right) / 2 / 100) * MAP_W : null;
+        const srcY = bbox ? (bbox.bottom / 100) * MAP_H : null;
+        const pct = { x: srcX == null ? null : srcX / MAP_W, y: srcY == null ? null : srcY / MAP_H };
+        const mapToCamera = (targetCamId) => {
+          if (srcX == null || !Number.isFinite(srcCamId)) return { ret: RET.NO_CAMERA, x: null, y: null };
+
+          return playerRef.current.mapPixelBetweenCams(srcCamId, srcX, srcY, Number(targetCamId));
+        };
         let mapped;
-        let srcCamId;
-        let pct;
         if (seatMap) {
-          // 遍历出的项目全部注册为机位：loadCameras 内部逐个调用 addCamera。
-          // 当前项目已在列表里（= 源机位），缺了它 cams.get 找不到源相机，映射全部 ret=-1
-          if (!playerRef.current) playerRef.current = new TrackPlayer();
-          registered = await playerRef.current.loadCameras(projects);
-
-          // 源像素：绿框底部中心点（bboxCoords 是 0..100 百分比，换算到 3840x2160 地图坐标系）
-          const bbox = region?.bboxCoords;
-
-          srcCamId = currentId;
-          const srcX = bbox ? ((bbox.left + bbox.right) / 2 / 100) * MAP_W : null;
-          const srcY = bbox ? (bbox.bottom / 100) * MAP_H : null;
-
           // 遍历每个项目（目标机位号 = 项目 id）做像素映射，结果挂到对应卡片上
           // 日志里的坐标统一换算成百分比小数（0..1，像素 / 地图尺寸），便于直接落库/回显
-          pct = { x: srcX == null ? null : srcX / MAP_W, y: srcY == null ? null : srcY / MAP_H };
           mapped = resolved.map((entry) => {
           if (srcX == null || !Number.isFinite(srcCamId)) return { ...entry, mapping: null, matched: null };
           const mapping = playerRef.current.mapPixelBetweenCams(srcCamId, srcX, srcY, Number(entry.project.id));
@@ -1389,10 +1391,12 @@ export const CameraMappingDrawer = ({ data, onClose }) => {
               ? matchAnnotationRegionById(entry.annotations, region?.id, null, region?.annotationId, numberHint)
               : crossMatches.find((m) => m.source === "annotation") ?? null;
             const predictionMatched = crossMatches.find((m) => m.source === "prediction") ?? null;
+            // 该模式仍用机位参数计算映射位置，用于在图片上显示位置点并与绿框连线
+            const mapping = mapToCamera(entry.project.id);
 
             return {
               ...entry,
-              mapping: null,
+              mapping,
               matched,
               predictionMatched,
               crossMatches,
@@ -1688,7 +1692,21 @@ export const CameraMappingDrawer = ({ data, onClose }) => {
                   renderOverlay={(zoom, offset, size) => {
                     if (!size.w) return null;
                     if (seatMap) {
-                      return mappingInArea(mapping) ? (
+                      if (!mappingInArea(mapping)) return null;
+                      const dotX = offset.x + (mapping.x / MAP_W) * size.w * zoom;
+                      const dotY = offset.y + (mapping.y / MAP_H) * size.h * zoom;
+                      let personAnchor = null;
+
+                      if (hit?.rect) {
+                        const left = offset.x + (hit.rect.x / 100) * size.w * zoom;
+                        const top = offset.y + (hit.rect.y / 100) * size.h * zoom;
+                        const width = (hit.rect.width / 100) * size.w * zoom;
+                        const height = (hit.rect.height / 100) * size.h * zoom;
+
+                        // 绿框底部中心（人物站立位置）作为连线终点
+                        personAnchor = { x: left + width / 2, y: top + height };
+                      }
+                      return (
                         <>
                           {hit ? (
                             <span
@@ -1696,14 +1714,65 @@ export const CameraMappingDrawer = ({ data, onClose }) => {
                               data-testid={`camera-mapping-box-${project.id}`}
                             />
                           ) : null}
+                          {personAnchor ? (
+                            <svg
+                              style={{
+                                position: "absolute",
+                                left: 0,
+                                top: 0,
+                                width: size.w,
+                                height: size.h,
+                                pointerEvents: "none",
+                                zIndex: 1,
+                              }}
+                              data-testid={`camera-mapping-link-${project.id}`}
+                            >
+                              <line
+                                x1={dotX}
+                                y1={dotY}
+                                x2={personAnchor.x}
+                                y2={personAnchor.y}
+                                stroke="#52c41a"
+                                strokeWidth={2}
+                              />
+                            </svg>
+                          ) : null}
                           <span
                             style={dotStyle(mapping.x, mapping.y, zoom, offset, size)}
                             data-testid={`camera-mapping-dot-${project.id}`}
                           />
                         </>
-                      ) : null;
+                      );
                     }
-                    // seat_map = false：只绘制「类型 + 号码」匹配的绿框，不显示红点
+                    // seat_map = false：绘制「类型 + 号码」匹配的绿框，并用机位参数算出位置点，
+                    // 把位置点与最近的绿框（底部中心）连接起来
+                    const hasMappingPoint = mappingInArea(mapping);
+                    const dotPos = hasMappingPoint
+                      ? {
+                          x: offset.x + (mapping.x / MAP_W) * size.w * zoom,
+                          y: offset.y + (mapping.y / MAP_H) * size.h * zoom,
+                        }
+                      : null;
+                    let nearestAnchor = null;
+
+                    if (dotPos) {
+                      let bestDist = Infinity;
+
+                      for (const m of crossMatches ?? []) {
+                        const left = offset.x + (m.rect.x / 100) * size.w * zoom;
+                        const top = offset.y + (m.rect.y / 100) * size.h * zoom;
+                        const width = (m.rect.width / 100) * size.w * zoom;
+                        const height = (m.rect.height / 100) * size.h * zoom;
+                        const anchor = { x: left + width / 2, y: top + height };
+                        const dist = (anchor.x - dotPos.x) ** 2 + (anchor.y - dotPos.y) ** 2;
+
+                        if (dist < bestDist) {
+                          bestDist = dist;
+                          nearestAnchor = anchor;
+                        }
+                      }
+                    }
+
                     return (
                       <>
                         {(crossMatches ?? []).map((m, i) => (
@@ -1713,6 +1782,35 @@ export const CameraMappingDrawer = ({ data, onClose }) => {
                             data-testid={`camera-mapping-box-${project.id}-${i}`}
                           />
                         ))}
+                        {dotPos && nearestAnchor ? (
+                          <svg
+                            style={{
+                              position: "absolute",
+                              left: 0,
+                              top: 0,
+                              width: size.w,
+                              height: size.h,
+                              pointerEvents: "none",
+                              zIndex: 1,
+                            }}
+                            data-testid={`camera-mapping-link-${project.id}`}
+                          >
+                            <line
+                              x1={dotPos.x}
+                              y1={dotPos.y}
+                              x2={nearestAnchor.x}
+                              y2={nearestAnchor.y}
+                              stroke="#52c41a"
+                              strokeWidth={2}
+                            />
+                          </svg>
+                        ) : null}
+                        {hasMappingPoint ? (
+                          <span
+                            style={dotStyle(mapping.x, mapping.y, zoom, offset, size)}
+                            data-testid={`camera-mapping-dot-${project.id}`}
+                          />
+                        ) : null}
                       </>
                     );
                   }}

@@ -201,6 +201,13 @@ class Project(ProjectMixin, FsmHistoryStateModel):
             'Non-empty: projects sharing the same value are treated as other cameras of the same scene.'
         ),
     )
+    camera_params = models.TextField(
+        _('camera params'),
+        blank=True,
+        null=True,
+        default='',
+        help_text='Camera calibration parameters used for camera mapping (fov/pos/euler/intrinsic_k/cam2world_extrinsic_rt/dist_coeff).',
+    )
 
     organization = models.ForeignKey(
         'organizations.Organization', on_delete=models.CASCADE, related_name='projects', null=True
