@@ -191,6 +191,16 @@ class Project(ProjectMixin, FsmHistoryStateModel):
     description = models.TextField(
         _('description'), blank=True, null=True, default='', help_text='Project description'
     )
+    camera_mapping_key = models.CharField(
+        _('camera mapping key'),
+        max_length=255,
+        blank=True,
+        default='',
+        help_text=(
+            'Camera-mapping group key. Empty: camera mapping is disabled for this project. '
+            'Non-empty: projects sharing the same value are treated as other cameras of the same scene.'
+        ),
+    )
 
     organization = models.ForeignKey(
         'organizations.Organization', on_delete=models.CASCADE, related_name='projects', null=True

@@ -17,7 +17,18 @@ import { Input, TextArea } from "../../components/Form";
 import { FF_LSDV_E_297, isFF } from "../../utils/feature-flags";
 import { createURL } from "../../components/HeidiTips/utils";
 
-const ProjectName = ({ name, setName, onSaveName, onSubmit, error, description, setDescription, show = true }) =>
+const ProjectName = ({
+  name,
+  setName,
+  onSaveName,
+  onSubmit,
+  error,
+  description,
+  setDescription,
+  cameraMappingKey,
+  setCameraMappingKey,
+  show = true,
+}) =>
   !show ? null : (
     <form
       className={cn("project-name").toClassName()}
@@ -53,6 +64,19 @@ const ProjectName = ({ name, setName, onSaveName, onSubmit, error, description, 
           value={description}
           onChange={(e) => setDescription(e.target.value)}
           className="project-description w-full"
+        />
+      </div>
+      <div className="w-full flex flex-col gap-2">
+        <label className="w-full" htmlFor="project_camera_mapping_key">
+          Camera Mapping Key
+        </label>
+        <Input
+          name="camera_mapping_key"
+          id="project_camera_mapping_key"
+          placeholder="Leave empty to disable camera mapping"
+          value={cameraMappingKey}
+          onChange={(e) => setCameraMappingKey(e.target.value)}
+          className="project-camera-mapping-key w-full"
         />
       </div>
       {isFF(FF_LSDV_E_297) && (
@@ -96,6 +120,7 @@ export const CreateProject = ({ onClose }) => {
   const [name, setName] = React.useState("");
   const [error, setError] = React.useState();
   const [description, setDescription] = React.useState("");
+  const [cameraMappingKey, setCameraMappingKey] = React.useState("");
   const [sample, setSample] = React.useState(null);
 
   const setStep = React.useCallback((step) => {
@@ -132,9 +157,10 @@ export const CreateProject = ({ onClose }) => {
     () => ({
       title: name,
       description,
+      camera_mapping_key: cameraMappingKey,
       label_config: project?.label_config ?? "<View></View>",
     }),
-    [name, description, project?.label_config],
+    [name, description, cameraMappingKey, project?.label_config],
   );
 
   const onCreate = React.useCallback(async () => {
@@ -232,6 +258,8 @@ export const CreateProject = ({ onClose }) => {
           onSubmit={onCreate}
           description={description}
           setDescription={setDescription}
+          cameraMappingKey={cameraMappingKey}
+          setCameraMappingKey={setCameraMappingKey}
           show={step === "name"}
         />
         <ImportPage

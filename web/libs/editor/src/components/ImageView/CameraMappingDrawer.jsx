@@ -6,10 +6,11 @@
  * closes on overlay click / Escape.
  *
  * Content flow:
- * 1. fetch every project (`/api/projects/`) and keep those with a non-empty
- *    `description` whose name (split by "_") shares the current project's first
- *    two segments (skipped when the current name has no "_"); the current
- *    project is never filtered out — it is pinned first and badged (标识);
+ * 1. fetch every project (`/api/projects/`) and keep those whose
+ *    `camera_mapping_key` equals the current project's non-empty key; the
+ *    current project is pinned first and badged (标识). An empty key disables
+ *    camera mapping entirely for that project (the context-menu entry is hidden
+ *    and the drawer refuses to load);
  * 2. resolve the current frame's `data.frame` value, then for each kept project
  *    show the image of the task whose `data.frame` equals it (cross-camera match);
  * 3. register all kept projects as cameras on a TrackPlayer instance
@@ -681,24 +682,8 @@ const matchAnnotationRegionById = (annotations, rawRegionId, point, annotationId
   return pool[0];
 };
 
-/**
- * 名字过滤的分组键：项目名以 "_" 分割后取前两段（同一批次/同一场比赛的其他机位）。
- * 名字不含 "_"（或前两段里有空值）时返回 null —— 表示不参与名字过滤，全部保留。
- */
-const namePrefix = (title) => {
-  const parts = String(title ?? "").split("_");
-
-  if (parts.length < 2 || !parts[0] || !parts[1]) return null;
-  return [parts[0], parts[1]];
-};
-
-/** prefix 为 null 时一律通过；否则候选项目名前两段必须与当前项目一致 */
-const matchesNamePrefix = (title, prefix) => {
-  if (!prefix) return true;
-  const candidate = namePrefix(title);
-
-  return candidate !== null && candidate[0] === prefix[0] && candidate[1] === prefix[1];
-};
+/** 机位映射分组键：项目 camera_mapping_key 去空白；空字符串表示该项目未开启机位映射 */
+const normalizeMappingKey = (value) => String(value ?? "").trim();
 
 const overlayStyle = {
   position: "fixed",
@@ -1183,8 +1168,8 @@ export const CameraMappingDrawer = ({ data, onClose }) => {
   // projects with frame image, mapped green-box point, and (when the point lands inside a
   // person box) the matched annotation region + number; predictionMatched is the fallback read-only source
   const [entries, setEntries] = useState([]);
-  // 生效的名字过滤键（"a_b"）；null = 当前项目名不含 "_"，不参与名字过滤
-  const [nameFilter, setNameFilter] = useState(null);
+  // 当前项目的机位映射分组键（camera_mapping_key）；null = 未开启机位映射
+  const [mappingKey, setMappingKey] = useState(null);
   // 当前正在标注 task 的帧号（data.frame），头部概览展示用
   const [frameValue, setFrameValue] = useState(null);
   // TrackPlayer instance: cameras are registered from the filtered project list
@@ -1222,13 +1207,24 @@ export const CameraMappingDrawer = ({ data, onClose }) => {
         const all = listData.results ?? [];
         const currentId = Number(projectId);
         const currentProject = all.find((p) => p.id === currentId);
-        // 当前项目名的前两段作为过滤键；不含 "_" 时为 null（跳过名字过滤）
-        const prefix = namePrefix(currentProject?.title);
+        const currentKey = normalizeMappingKey(currentProject?.camera_mapping_key);
 
-        // 过滤：description 为空 + 名字前两段与当前项目不一致。
-        // 当前项目不参与过滤（始终保留，仅打「当前项目」徽标），且置顶方便与源机位对照
+        // 当前项目未配置机位映射分组键：禁止使用机位映射
+        if (!currentKey) {
+          if (cancelled) return;
+          setEntries([]);
+          setFrameValue(null);
+          setMappingKey(null);
+          setCameraCount(null);
+          setError("当前项目未开启机位映射（camera_mapping_key 为空）");
+          setLoading(false);
+          return;
+        }
+
+        // 只保留 camera_mapping_key 与当前项目相同的其他项目（同场景的其他机位）。
+        // 当前项目始终保留并置顶，方便与源机位对照
         const others = all.filter(
-          (p) => p.id !== currentId && (p.description ?? "").trim() !== "" && matchesNamePrefix(p.title, prefix),
+          (p) => p.id !== currentId && normalizeMappingKey(p.camera_mapping_key) === currentKey,
         );
         const projects = currentProject ? [currentProject, ...others] : others;
 
@@ -1411,7 +1407,7 @@ export const CameraMappingDrawer = ({ data, onClose }) => {
           console.log("[camera-mapping] done", {
           srcCamId,
           srcPercent: pct,
-          nameFilter: prefix ? `${prefix[0]}_${prefix[1]}` : null,
+          cameraMappingKey: currentKey,
           projectCount: projects.length,
           registeredCameras: registered,
           targets: mapped.map((m) => ({
@@ -1424,7 +1420,7 @@ export const CameraMappingDrawer = ({ data, onClose }) => {
         }
         setEntries(mapped);
         setFrameValue(frameValue);
-        setNameFilter(prefix ? `${prefix[0]}_${prefix[1]}` : null);
+        setMappingKey(currentKey);
         setCameraCount(registered);
         setLoading(false);
       } catch (e) {
@@ -1630,9 +1626,9 @@ export const CameraMappingDrawer = ({ data, onClose }) => {
               : ""}
           </div>
 
-          {!loading ? (
-            <div style={metaTextStyle} data-testid="camera-mapping-name-filter">
-              {nameFilter ? `名称过滤：前两段 =「${nameFilter}」` : "名称过滤：未启用（当前项目名不含「_」）"}
+          {!loading && !error ? (
+            <div style={metaTextStyle} data-testid="camera-mapping-key">
+              {mappingKey ? `机位映射键：${mappingKey}` : "机位映射：未开启"}
             </div>
           ) : null}
 

@@ -1110,6 +1110,8 @@ export default observer(
       pointer: [0, 0],
       regionMenu: null,
       cameraMapping: null,
+      // 当前项目的机位映射分组键；空 = 该项目禁用机位映射
+      cameraMappingKey: "",
     };
 
     imageRef = createRef();
@@ -1151,7 +1153,7 @@ export default observer(
       const { item } = this.props;
       const region = findRegionAtPoint(item, e.clientX, e.clientY);
 
-      if (!region) {
+      if (!region || !this.isCameraMappingEnabled()) {
         if (this.state.regionMenu) this.setState({ regionMenu: null });
         return;
       }
@@ -1175,7 +1177,7 @@ export default observer(
       const region = menu?.region;
 
       this.closeRegionMenu();
-      if (!region) return;
+      if (!region || !this.isCameraMappingEnabled()) return;
       // labeling page URLs are always /projects/<id>/data/... (see data_manager/urls.py)
       const projectId = window.location.pathname.match(/\/projects\/(\d+)/)?.[1] ?? null;
       const numberInfo = regionNumberInfo(region);
@@ -1665,9 +1667,31 @@ export default observer(
       document.addEventListener("mouseup", this.blockRightClickOnCanvas, true);
       this.attachObserver(item.containerRef);
       this.updateReadyStatus();
+      this.loadCameraMappingKey();
 
       hotkeys.addDescription("shift", "Pan image");
     }
+
+    loadCameraMappingKey = async () => {
+      const projectId = window.location.pathname.match(/\/projects\/(\d+)/)?.[1] ?? null;
+
+      if (!projectId) return;
+      const base = window.APP_SETTINGS?.hostname ?? "";
+
+      try {
+        const res = await fetch(`${base}/api/projects/${projectId}/`, { credentials: "same-origin" });
+
+        if (!res.ok) throw new Error(`GET /api/projects/${projectId}/ failed: ${res.status}`);
+        const data = await res.json();
+
+        if (this.unmounted) return;
+        this.setState({ cameraMappingKey: data?.camera_mapping_key ?? "" });
+      } catch (e) {
+        console.warn("[camera-mapping] load project camera_mapping_key failed", e);
+      }
+    };
+
+    isCameraMappingEnabled = () => (this.state.cameraMappingKey ?? "").trim() !== "";
 
     attachObserver = (node) => {
       if (this.resizeObserver) this.detachObserver();
@@ -1686,6 +1710,7 @@ export default observer(
     };
 
     componentWillUnmount() {
+      this.unmounted = true;
       this.detachObserver();
       document.removeEventListener("pointerup", this.blockRightClickOnCanvas, true);
       document.removeEventListener("mouseup", this.blockRightClickOnCanvas, true);

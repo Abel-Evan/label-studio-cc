@@ -33,6 +33,11 @@ export const GeneralSettings = () => {
               <Input name="title" label="Project Name" />
 
               <TextArea name="description" label="Description" style={{ minHeight: 128 }} />
+              <Input
+                name="camera_mapping_key"
+                label="Camera Mapping Key"
+                placeholder="Leave empty to disable camera mapping"
+              />
               {isFF(FF_LSDV_E_297) && (
                 <div className={cn("workspace-placeholder").toClassName()}>
                   <div className={cn("workspace-placeholder").elem("badge-wrapper").toClassName()}>

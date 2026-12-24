@@ -8,6 +8,9 @@ declare type APIProject = {
   /** Project description */
   description?: string | null;
 
+  /** Camera-mapping group key; empty disables camera mapping for this project */
+  camera_mapping_key?: string;
+
   /** Label config in XML format. See more about it in documentation */
   label_config?: string | null;
 
