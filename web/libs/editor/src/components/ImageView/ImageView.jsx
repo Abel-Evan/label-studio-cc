@@ -180,7 +180,7 @@ const Regions = memo(
   },
 );
 
-const KP_LINK_STROKE_WIDTH = 3;
+const KP_LINK_STROKE_WIDTH = 2;
 
 // P-labeled keypoints around the field center circle. The outline points are used
 // to fit an ellipse (the interior center point P51 is dropped by the convex hull).
@@ -608,7 +608,7 @@ const KeyPointLinks = observer(({ item }) => {
         key={`kp-link-${prefix}`}
         points={points}
         stroke="#fff"
-        strokeWidth={KP_LINK_STROKE_WIDTH / 2}
+        strokeWidth={KP_LINK_STROKE_WIDTH}
         strokeScaleEnabled={false}
         listening={grabbable}
         // generous grab area, kept roughly constant on screen while zooming
@@ -662,7 +662,7 @@ const KeyPointLinks = observer(({ item }) => {
         points={ellipsePath}
         closed
         stroke="#fff"
-        strokeWidth={KP_LINK_STROKE_WIDTH / 2}
+        strokeWidth={KP_LINK_STROKE_WIDTH}
         strokeScaleEnabled={false}
         listening={false}
         perfectDrawEnabled={false}
@@ -686,7 +686,7 @@ const KeyPointLinks = observer(({ item }) => {
           key={`kp-arc-${index}`}
           points={arcPath}
           stroke="#fff"
-          strokeWidth={KP_LINK_STROKE_WIDTH / 2}
+          strokeWidth={KP_LINK_STROKE_WIDTH}
           strokeScaleEnabled={false}
           listening={false}
           perfectDrawEnabled={false}

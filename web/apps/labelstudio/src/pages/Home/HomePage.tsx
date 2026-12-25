@@ -2,7 +2,6 @@ import {
   ArrowSquareOutIcon,
   FolderOpenIcon,
   FolderSimplePlusIcon,
-  IconHumanSignal,
   UserPlusIcon,
 } from "@humansignal/icons";
 import { Button, SimpleCard, Spinner, Tooltip, Typography } from "@humansignal/ui";
@@ -232,10 +231,6 @@ export const HomePage: Page = () => {
               })}
             </ul>
           </SimpleCard>
-          <div className="flex gap-2 items-center">
-            <IconHumanSignal />
-            <span className="text-neutral-content-subtle">Label Studio Version: Community</span>
-          </div>
         </section>
       </div>
       {modalIsOpen && <CreateProject onClose={() => setModalIsOpen(false)} />}

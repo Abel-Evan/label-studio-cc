@@ -1389,7 +1389,7 @@ describe("KeyPointLinks group drag", () => {
     ]);
 
     expect(lineProps[0].points).toEqual([40, 30, 80, 30]);
-    expect(lineProps[0].strokeWidth).toBe(1.5);
+    expect(lineProps[0].strokeWidth).toBe(2);
   });
 
   it("dragging the line moves every point of its group by the same delta", () => {
@@ -1504,7 +1504,7 @@ describe("KeyPointLinks group drag", () => {
 
     expect(ellipse).toBeTruthy();
     expect(ellipse.stroke).toBe("#fff");
-    expect(ellipse.strokeWidth).toBe(1.5);
+    expect(ellipse.strokeWidth).toBe(2);
     expect(ellipse.listening).toBe(false);
     expect(ellipse.points.length).toBeGreaterThan(20);
     // fitted ellipse in canvas coords: center (200,150), rx=160, ry=120
@@ -1539,7 +1539,7 @@ describe("KeyPointLinks group drag", () => {
 
     expect(arc).toBeTruthy();
     expect(arc.stroke).toBe("#fff");
-    expect(arc.strokeWidth).toBe(1.5);
+    expect(arc.strokeWidth).toBe(2);
     expect(arc.points.length).toBe(160 * 2);
     for (let i = 0; i < arc.points.length; i += 2) {
       const dx = arc.points[i] / 260;
@@ -1569,7 +1569,7 @@ describe("KeyPointLinks group drag", () => {
     const arc = globalThis.__capturedLineProps.find((p) => p.listening === false && p.closed !== true);
 
     expect(arc).toBeTruthy();
-    expect(arc.strokeWidth).toBe(1.5);
+    expect(arc.strokeWidth).toBe(2);
     expect(arc.points.length).toBe(160 * 2);
     for (let i = 0; i < arc.points.length; i += 2) {
       const dx = (arc.points[i] - 200) / 160;
