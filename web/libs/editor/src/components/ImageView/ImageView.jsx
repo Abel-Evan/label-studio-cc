@@ -34,6 +34,58 @@ Konva.showWarnings = false;
 const hotkeys = Hotkey("Image");
 const imgDefaultProps = { crossOrigin: "anonymous" };
 
+// 图片标注数据的复制剪贴板（模块级，切换任务/图片后仍可粘贴）
+let regionClipboard = null;
+
+const collectRegionBounds = (regions) => {
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  const add = (x, y) => {
+    if (typeof x !== "number" || typeof y !== "number" || !Number.isFinite(x) || !Number.isFinite(y)) return;
+    minX = Math.min(minX, x);
+    maxX = Math.max(maxX, x);
+    minY = Math.min(minY, y);
+    maxY = Math.max(maxY, y);
+  };
+
+  for (const r of regions) {
+    if (Array.isArray(r.points)) {
+      for (const p of r.points) {
+        if (Array.isArray(p)) add(p[0], p[1]);
+        else if (p && typeof p.x === "number") add(p.x, p.y);
+      }
+    } else if (typeof r.x === "number" && typeof r.y === "number") {
+      if (typeof r.width === "number" && typeof r.height === "number") {
+        add(r.x, r.y);
+        add(r.x + r.width, r.y + r.height);
+      } else if (typeof r.radiusX === "number" && typeof r.radiusY === "number") {
+        add(r.x - r.radiusX, r.y - r.radiusY);
+        add(r.x + r.radiusX, r.y + r.radiusY);
+      } else {
+        add(r.x, r.y);
+      }
+    }
+  }
+
+  return Number.isFinite(minX) ? { minX, minY, maxX, maxY } : null;
+};
+
+const actionButtonStyle = (active = false, disabled = false) => ({
+  padding: "4px 10px",
+  fontSize: 12,
+  lineHeight: "18px",
+  borderRadius: 4,
+  border: "1px solid #d9d9d9",
+  background: active ? "#1890ff" : "rgba(255,255,255,0.92)",
+  color: active ? "#fff" : "#333",
+  cursor: disabled ? "not-allowed" : "pointer",
+  opacity: disabled ? 0.5 : 1,
+  boxShadow: "0 1px 3px rgba(0,0,0,0.15)",
+  whiteSpace: "nowrap",
+});
+
 export const splitRegions = (regions) => {
   const brushRegions = [];
   const shapeRegions = [];
@@ -1112,6 +1164,8 @@ export default observer(
       cameraMapping: null,
       // 当前项目的机位映射分组键；空 = 该项目禁用机位映射
       cameraMappingKey: "",
+      moveAllEnabled: false,
+      clipboardCount: regionClipboard?.results?.length ?? 0,
     };
 
     imageRef = createRef();
@@ -1670,6 +1724,16 @@ export default observer(
       this.loadCameraMappingKey();
 
       hotkeys.addDescription("shift", "Pan image");
+      hotkeys.addNamed("image:move-all", () => {
+        if (this.props.item.annotation?.isReadOnly?.()) return;
+        this.handleToggleMoveAll();
+      });
+      hotkeys.addNamed("image:copy-data", () => {
+        this.handleCopyRegions();
+      });
+      hotkeys.addNamed("image:paste-data", () => {
+        this.handlePasteRegions();
+      });
     }
 
     loadCameraMappingKey = async () => {
@@ -1719,6 +1783,9 @@ export default observer(
       window.removeEventListener("mouseup", this.handleGlobalMouseUp);
 
       hotkeys.removeDescription("shift");
+      hotkeys.removeNamed("image:move-all");
+      hotkeys.removeNamed("image:copy-data");
+      hotkeys.removeNamed("image:paste-data");
     }
 
     componentDidUpdate() {
@@ -1742,6 +1809,177 @@ export default observer(
       const tools = item.getToolsManager().allTools();
 
       return <Toolbar tools={tools} />;
+    }
+
+    handleToggleMoveAll = () => {
+      if (this.moveAllDrag) return;
+      this.setState((s) => ({ moveAllEnabled: !s.moveAllEnabled }));
+    };
+
+    handleCopyRegions = () => {
+      const { item, store } = this.props;
+      const annotation = item.annotation;
+      const selected = annotation?.selectedRegions ?? [];
+      const source = selected.length
+        ? selected
+        : (item.regs ?? []).filter((r) => !r.hidden && !r.isDrawing && !r.classification);
+
+      if (!source.length) return;
+
+      const ids = new Set(source.map((r) => r.id));
+      const results = (annotation?.results ?? [])
+        .filter((r) => r.area && ids.has(r.area.id))
+        .map((r) => r.serialize())
+        .filter(Boolean);
+
+      if (!results.length) return;
+
+      regionClipboard = { taskId: store.task?.id, results };
+      this.setState({ clipboardCount: results.length });
+    };
+
+    handlePasteRegions = () => {
+      const { item } = this.props;
+      const annotation = item.annotation;
+
+      if (!regionClipboard?.results?.length || annotation.isReadOnly()) return;
+
+      const results = JSON.parse(JSON.stringify(regionClipboard.results)).map((r) => ({ ...r, readonly: false }));
+
+      // 粘贴即替换：先清空当前图片原有标注数据，再写入剪贴板数据
+      annotation.deleteAllRegions({ deleteReadOnly: true });
+      annotation.appendResults(results);
+      // 不自动选中新粘贴的区域，避免选中高亮色覆盖标签原本的颜色
+      annotation.unselectAll?.(true);
+    };
+
+    handleMoveAllStart = (e) => {
+      const { item } = this.props;
+
+      if (this.moveAllDrag) return;
+
+      const stage = item.stageRef;
+      const container = stage?.container?.();
+
+      if (!container) return;
+
+      const event = e.nativeEvent ?? e;
+      const source = event.touches?.[0] ?? event;
+      const rect = container.getBoundingClientRect();
+      const [startX, startY] = item.fixZoomedCoords([source.clientX - rect.left, source.clientY - rect.top]);
+      const regions = (item.regs ?? []).filter((r) => !r.hidden && !r.isDrawing && typeof r.moveBy === "function");
+      const bounds = collectRegionBounds(regions);
+
+      if (!regions.length || !bounds) return;
+
+      const annotation = regions[0].annotation;
+      const historyKey = "move-all-regions";
+      const drag = { startX, startY, appliedX: 0, appliedY: 0, regions };
+
+      const getPos = (ev) => {
+        const src = ev.touches?.[0] ?? ev;
+        const box = container.getBoundingClientRect();
+
+        return item.fixZoomedCoords([src.clientX - box.left, src.clientY - box.top]);
+      };
+
+      const onMove = (ev) => {
+        if (this.moveAllDrag !== drag) return;
+
+        const [posX, posY] = getPos(ev);
+        let dx = item.canvasToInternalX(posX - drag.startX);
+        let dy = item.canvasToInternalY(posY - drag.startY);
+
+        dx = Math.min(Math.max(dx, -bounds.minX), 100 - bounds.maxX);
+        dy = Math.min(Math.max(dy, -bounds.minY), 100 - bounds.maxY);
+
+        const stepX = dx - drag.appliedX;
+        const stepY = dy - drag.appliedY;
+
+        if (stepX !== 0 || stepY !== 0) {
+          for (const region of drag.regions) {
+            if (isAlive(region)) region.moveBy(stepX, stepY);
+          }
+          drag.appliedX = dx;
+          drag.appliedY = dy;
+        }
+        if (ev.cancelable) ev.preventDefault();
+      };
+
+      const onUp = () => {
+        this.moveAllDrag = null;
+        window.removeEventListener("pointermove", onMove);
+        window.removeEventListener("pointerup", onUp);
+        window.removeEventListener("pointercancel", onUp);
+        window.removeEventListener("touchmove", onMove);
+        window.removeEventListener("touchend", onUp);
+        annotation?.history?.unfreeze(historyKey);
+        for (const region of regions) {
+          if (isAlive(region)) region.notifyDrawingFinished?.();
+        }
+      };
+
+      this.moveAllDrag = drag;
+      annotation?.history?.freeze(historyKey);
+      window.addEventListener("pointermove", onMove);
+      window.addEventListener("pointerup", onUp);
+      window.addEventListener("pointercancel", onUp);
+      window.addEventListener("touchmove", onMove, { passive: false });
+      window.addEventListener("touchend", onUp);
+      if (event.cancelable) event.preventDefault();
+      e.stopPropagation?.();
+    };
+
+    renderImageDataActions() {
+      const { item } = this.props;
+      const { moveAllEnabled, clipboardCount } = this.state;
+      const readonly = item.annotation?.isReadOnly?.() ?? false;
+
+      return (
+        <div
+          style={{
+            position: "absolute",
+            top: 8,
+            left: 8,
+            zIndex: 10,
+            display: "flex",
+            gap: 6,
+            alignItems: "center",
+          }}
+          data-testid="image-data-actions"
+        >
+          <button
+            type="button"
+            style={actionButtonStyle(moveAllEnabled, readonly)}
+            onClick={this.handleToggleMoveAll}
+            disabled={readonly}
+            title="开启后在图片上拖动即可同时移动所有标注数据（快捷键 Alt+G）"
+            data-testid="image-data-move-all"
+          >
+            {moveAllEnabled ? "结束整体移动" : "整体移动数据"} (Alt+G)
+          </button>
+          <button
+            type="button"
+            style={actionButtonStyle(false, readonly)}
+            onClick={this.handleCopyRegions}
+            disabled={readonly}
+            title="复制当前选中的标注数据；未选中时复制当前图片的全部标注数据（快捷键 Alt+C）"
+            data-testid="image-data-copy"
+          >
+            复制数据 (Alt+C)
+          </button>
+          <button
+            type="button"
+            style={actionButtonStyle(false, readonly || !clipboardCount)}
+            onClick={this.handlePasteRegions}
+            disabled={readonly || !clipboardCount}
+            title="把已复制的数据粘贴到当前图片，替换当前图片原有的标注数据（快捷键 Alt+V）"
+            data-testid="image-data-paste"
+          >
+            粘贴数据 (Alt+V){clipboardCount ? `（${clipboardCount}）` : ""}
+          </button>
+        </div>
+      );
     }
 
     render() {
@@ -1885,6 +2123,20 @@ export default observer(
                 onWheel={item.zoom ? this.handleZoom : () => {}}
               />
             ) : null}
+            {imageIsLoaded && this.state.moveAllEnabled ? (
+              <div
+                style={{
+                  position: "absolute",
+                  inset: 0,
+                  zIndex: 5,
+                  cursor: "move",
+                  touchAction: "none",
+                }}
+                onPointerDown={this.handleMoveAllStart}
+                data-testid="image-data-move-overlay"
+              />
+            ) : null}
+            {imageIsLoaded ? this.renderImageDataActions() : null}
             {imageIsLoaded && ff.isSegmentAnythingEditorEnabled() && <InteractiveOverlayHost objectTag={item} />}
           </div>
 

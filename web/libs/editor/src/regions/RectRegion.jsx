@@ -116,6 +116,12 @@ const Model = types
       self.startY = self.y;
     },
 
+    // Shift the whole rectangle by a delta in internal (percentage) coordinates.
+    moveBy(dx, dy) {
+      self.x += dx;
+      self.y += dy;
+    },
+
     getDistanceBetweenPoints(pointA, pointB) {
       const { x: xA, y: yA } = pointA;
       const { x: xB, y: yB } = pointB;

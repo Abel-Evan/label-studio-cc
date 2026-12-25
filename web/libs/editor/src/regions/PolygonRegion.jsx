@@ -1,7 +1,7 @@
 import { getCurrentTheme, getTokenColor } from "@humansignal/ui";
 import Konva from "konva";
 import { observer } from "mobx-react";
-import { destroy, detach, getRoot, isAlive, types } from "mobx-state-tree";
+import { destroy, detach, getRoot, getSnapshot, isAlive, types } from "mobx-state-tree";
 import { memo, useContext, useEffect, useMemo } from "react";
 import { Group, Line } from "react-konva";
 import { ImageViewContext } from "../components/ImageView/ImageViewContext";
@@ -85,6 +85,15 @@ const Model = types
           }));
         }
         self.checkSizes();
+      },
+
+      // Shift all polygon points by a delta in internal (percentage) coordinates.
+      moveBy(dx, dy) {
+        self.points = self.points.map((p) => {
+          if (Array.isArray(p)) return [p[0] + dx, p[1] + dy];
+
+          return { ...getSnapshot(p), x: p.x + dx, y: p.y + dy };
+        });
       },
 
       /**

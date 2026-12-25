@@ -158,6 +158,21 @@
     "mac": "command+d",
     "description": "Duplicate selected region"
   },
+  "image:move-all": {
+    "key": "alt+g",
+    "mac": "option+g",
+    "description": "Toggle move all image regions"
+  },
+  "image:copy-data": {
+    "key": "alt+c",
+    "mac": "option+c",
+    "description": "Copy all image regions"
+  },
+  "image:paste-data": {
+    "key": "alt+v",
+    "mac": "option+v",
+    "description": "Paste image regions (replace existing)"
+  },
   "segment:delete": {
     "key": "delete",
     "description": "Delete selected region"

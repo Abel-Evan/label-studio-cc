@@ -108,6 +108,12 @@ const Model = types
       self.startY = self.y;
     },
 
+    // Shift the whole ellipse by a delta in internal (percentage) coordinates.
+    moveBy(dx, dy) {
+      self.x += dx;
+      self.y += dy;
+    },
+
     // @todo not used
     coordsInside(x, y) {
       // check if x and y are inside the rectangle
