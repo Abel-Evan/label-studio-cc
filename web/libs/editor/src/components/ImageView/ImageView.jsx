@@ -180,7 +180,8 @@ const Regions = memo(
   },
 );
 
-const KP_LINK_STROKE_WIDTH = 2;
+const KP_LINK_STROKE_WIDTH = 6;
+const KP_LINK_STROKE_COLOR = "#fff";
 
 // P-labeled keypoints around the field center circle. The outline points are used
 // to fit an ellipse (the interior center point P51 is dropped by the convex hull).
@@ -607,7 +608,7 @@ const KeyPointLinks = observer(({ item }) => {
       <Line
         key={`kp-link-${prefix}`}
         points={points}
-        stroke="#fff"
+        stroke={KP_LINK_STROKE_COLOR}
         strokeWidth={KP_LINK_STROKE_WIDTH}
         strokeScaleEnabled={false}
         listening={grabbable}
@@ -661,7 +662,7 @@ const KeyPointLinks = observer(({ item }) => {
         key="kp-ellipse"
         points={ellipsePath}
         closed
-        stroke="#fff"
+        stroke={KP_LINK_STROKE_COLOR}
         strokeWidth={KP_LINK_STROKE_WIDTH}
         strokeScaleEnabled={false}
         listening={false}
@@ -685,7 +686,7 @@ const KeyPointLinks = observer(({ item }) => {
         <Line
           key={`kp-arc-${index}`}
           points={arcPath}
-          stroke="#fff"
+          stroke={KP_LINK_STROKE_COLOR}
           strokeWidth={KP_LINK_STROKE_WIDTH}
           strokeScaleEnabled={false}
           listening={false}

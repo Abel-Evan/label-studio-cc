@@ -1382,14 +1382,15 @@ describe("KeyPointLinks group drag", () => {
     expect(lineProps.length).toBe(2);
   });
 
-  it("halves the stroke width of the L-prefix line without shortening it", () => {
+  it("uses the link stroke width and color for the L-prefix line without shortening it", () => {
     const { lineProps } = setup([
       ["L1_a", 10, 10],
       ["L1_b", 20, 10],
     ]);
 
     expect(lineProps[0].points).toEqual([40, 30, 80, 30]);
-    expect(lineProps[0].strokeWidth).toBe(2);
+    expect(lineProps[0].strokeWidth).toBe(6);
+    expect(lineProps[0].stroke).toBe("#fff");
   });
 
   it("dragging the line moves every point of its group by the same delta", () => {
@@ -1488,7 +1489,7 @@ describe("KeyPointLinks group drag", () => {
     release();
   });
 
-  it("draws a smooth closed ellipse through P keypoints with half the L-line width", () => {
+  it("draws a smooth closed ellipse through P keypoints with the link style", () => {
     const labels = ["P32", "P48", "P49", "P38", "P39", "P50", "P52", "P53", "P35", "P54"];
     const angles = [-90, -54, -18, 18, 54, 90, 126, 162, 198, 234];
 
@@ -1504,7 +1505,7 @@ describe("KeyPointLinks group drag", () => {
 
     expect(ellipse).toBeTruthy();
     expect(ellipse.stroke).toBe("#fff");
-    expect(ellipse.strokeWidth).toBe(2);
+    expect(ellipse.strokeWidth).toBe(6);
     expect(ellipse.listening).toBe(false);
     expect(ellipse.points.length).toBeGreaterThan(20);
     // fitted ellipse in canvas coords: center (200,150), rx=160, ry=120
@@ -1516,7 +1517,7 @@ describe("KeyPointLinks group drag", () => {
     }
   });
 
-  it("draws a smooth open arc through ordered P keypoints with half the L-line width", () => {
+  it("draws a smooth open arc through ordered P keypoints with the link style", () => {
     const arcSpecs = [];
 
     for (const [label, deg] of [
@@ -1539,7 +1540,7 @@ describe("KeyPointLinks group drag", () => {
 
     expect(arc).toBeTruthy();
     expect(arc.stroke).toBe("#fff");
-    expect(arc.strokeWidth).toBe(2);
+    expect(arc.strokeWidth).toBe(6);
     expect(arc.points.length).toBe(160 * 2);
     for (let i = 0; i < arc.points.length; i += 2) {
       const dx = arc.points[i] / 260;
@@ -1569,7 +1570,8 @@ describe("KeyPointLinks group drag", () => {
     const arc = globalThis.__capturedLineProps.find((p) => p.listening === false && p.closed !== true);
 
     expect(arc).toBeTruthy();
-    expect(arc.strokeWidth).toBe(2);
+    expect(arc.stroke).toBe("#fff");
+    expect(arc.strokeWidth).toBe(6);
     expect(arc.points.length).toBe(160 * 2);
     for (let i = 0; i < arc.points.length; i += 2) {
       const dx = (arc.points[i] - 200) / 160;
