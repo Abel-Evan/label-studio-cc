@@ -230,4 +230,30 @@ describe("createDragBoundFunc", () => {
     expect(result).toHaveProperty("x");
     expect(result).toHaveProperty("y");
   });
+
+  it("clamps keypoints to the image border regardless of point width or label", () => {
+    const image = {
+      fixForZoomWrapper: (pos, fn) => fn(pos),
+      canvasToInternalX: (x) => x,
+      canvasToInternalY: (y) => y,
+      internalToCanvasX: (x) => x,
+      internalToCanvasY: (y) => y,
+      selectedRegionsBBox: null,
+    };
+    const item = {
+      type: "keypointregion",
+      parent: image,
+      x: 50,
+      y: 50,
+      width: 12,
+      selected: true,
+      inSelection: false,
+      bboxCoords: { top: 38, left: 38, right: 62, bottom: 62 },
+    };
+    const bound = createDragBoundFunc(item);
+
+    expect(bound({ x: 100, y: 100 })).toEqual({ x: 100, y: 100 });
+    expect(bound({ x: 101, y: 120 })).toEqual({ x: 100, y: 100 });
+    expect(bound({ x: -5, y: 0 })).toEqual({ x: 0, y: 0 });
+  });
 });

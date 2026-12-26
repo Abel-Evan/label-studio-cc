@@ -147,6 +147,19 @@ export function createDragBoundFunc(item, offset = { x: 0, y: 0 }) {
 
       x -= offset.x;
       y -= offset.y;
+
+      // Keypoints are points at (x, y) rather than top-left boxes, so the generic
+      // bbox fitting below misapplies the point diameter as a label-sized margin
+      // and prevents reaching the image border. Clamp the point itself to 0..100.
+      if (item.type === "keypointregion") {
+        x = Math.min(100, Math.max(0, x));
+        y = Math.min(100, Math.max(0, y));
+        x += offset.x;
+        y += offset.y;
+
+        return { x: image.internalToCanvasX(x), y: image.internalToCanvasY(y) };
+      }
+
       const singleRegionDragging = item.selected || !item.inSelection;
       const { top, left, right, bottom } = item.bboxCoords;
       const { top: srTop, left: srLeft, right: srRight, bottom: srBottom } = image?.selectedRegionsBBox || {};

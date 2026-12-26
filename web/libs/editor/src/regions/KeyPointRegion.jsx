@@ -1,6 +1,6 @@
-import { Fragment, useContext } from "react";
+import { Fragment, useContext, useRef } from "react";
 import { Circle } from "react-konva";
-import { getRoot, types } from "mobx-state-tree";
+import { getRoot, isAlive, types } from "mobx-state-tree";
 
 import Registry from "../core/Registry";
 import NormalizationMixin from "../mixins/Normalization";
@@ -139,9 +139,35 @@ const KeyPointRegionModel = types.compose(
   Model,
 );
 
+// 拖动标记点时，屏幕距离在该像素范围内的其他标记点会自动跟随移动
+const FOLLOW_KEYPOINT_DISTANCE_PX = 30;
+
 const HtxKeyPointView = ({ item, setShapeRef }) => {
   const { store } = item;
   const { suggestion } = useContext(ImageViewContext) ?? {};
+  const followersRef = useRef([]);
+
+  const collectNearbyKeypoints = () => {
+    const image = item.parent;
+
+    if (!image) return [];
+
+    const zoom = image.zoomScale || 1;
+    const currentX = item.canvasX;
+    const currentY = item.canvasY;
+
+    return (image.regs ?? [])
+      .filter((region) => {
+        if (region.id === item.id || region.type !== "keypointregion") return false;
+        if (region.hidden || region.isDrawing || region.isReadOnly?.()) return false;
+
+        const dx = (region.canvasX - currentX) * zoom;
+        const dy = (region.canvasY - currentY) * zoom;
+
+        return Math.hypot(dx, dy) <= FOLLOW_KEYPOINT_DISTANCE_PX;
+      })
+      .map((region) => ({ region, startX: region.x, startY: region.y }));
+  };
 
   const regionStyles = useRegionStyles(item, {
     includeFill: true,
@@ -185,7 +211,30 @@ const HtxKeyPointView = ({ item, setShapeRef }) => {
             e.currentTarget.stopDrag(e.evt);
             return;
           }
+          followersRef.current = collectNearbyKeypoints();
           item.annotation.history.freeze(item.id);
+        }}
+        onDragMove={(e) => {
+          const followers = followersRef.current;
+
+          if (!followers.length) return;
+
+          const t = e.target;
+          const nextX = item.parent.canvasToInternalX(t.getAttr("x"));
+          const nextY = item.parent.canvasToInternalY(t.getAttr("y"));
+          const dx = nextX - item.x;
+          const dy = nextY - item.y;
+
+          for (const follower of followers) {
+            if (!isAlive(follower.region)) continue;
+
+            const targetX = Math.min(100, Math.max(0, follower.startX + dx));
+            const targetY = Math.min(100, Math.max(0, follower.startY + dy));
+            const stepX = targetX - follower.region.x;
+            const stepY = targetY - follower.region.y;
+
+            if (stepX !== 0 || stepY !== 0) follower.region.moveBy(stepX, stepY);
+          }
         }}
         onDragEnd={(e) => {
           const t = e.target;
@@ -193,6 +242,10 @@ const HtxKeyPointView = ({ item, setShapeRef }) => {
           item.setPosition(t.getAttr("x"), t.getAttr("y"));
           t.setAttr("x", item.canvasX);
           t.setAttr("y", item.canvasY);
+          for (const follower of followersRef.current) {
+            if (isAlive(follower.region)) follower.region.notifyDrawingFinished?.();
+          }
+          followersRef.current = [];
           item.annotation.history.unfreeze(item.id);
           item.notifyDrawingFinished();
         }}
